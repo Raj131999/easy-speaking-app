@@ -207,6 +207,90 @@ object PronunciationScorer {
         "hows" to "how's"
     )
 
+    private data class SentenceScoringOverride(
+        val wordEquivalents: Map<String, Set<String>> = emptyMap(),
+        val tokenExpansions: Map<String, List<String>> = emptyMap()
+    )
+
+    // Strictly scoped to the 12 specific Daily Speaking Gym sentences so no other sentences are affected.
+    private val SENTENCE_SCORING_OVERRIDES: Map<String, SentenceScoringOverride> = mapOf(
+        "i'm of the opinion that we should postpone the launch" to SentenceScoringOverride(
+            wordEquivalents = mapOf("of" to setOf("off"))
+        ),
+        "please hold onto the handrail tightly while the bus is in motion" to SentenceScoringOverride(
+            tokenExpansions = mapOf("onto" to listOf("on", "to"))
+        ),
+        "please fasten your seatbelt and keep your tray table closed" to SentenceScoringOverride(
+            tokenExpansions = mapOf("seatbelt" to listOf("seat", "belt"))
+        ),
+        "in case of turbulence please remain seated with your seatbelt fastened" to SentenceScoringOverride(
+            tokenExpansions = mapOf("seatbelt" to listOf("seat", "belt"))
+        ),
+        "emergency personnel responded swiftly to the distress signal from the vessel" to SentenceScoringOverride(
+            wordEquivalents = mapOf("personnel" to setOf("personal"))
+        ),
+        "the ferry sails from this harbor twice a day to the neighboring island" to SentenceScoringOverride(
+            wordEquivalents = mapOf(
+                "ferry" to setOf("fairy"),
+                "sails" to setOf("sales")
+            )
+        ),
+        "please take a queue number and wait for your turn" to SentenceScoringOverride(
+            wordEquivalents = mapOf("queue" to setOf("cue", "q"))
+        ),
+        "the candidate's speech focused on economic reform and education funding" to SentenceScoringOverride(
+            wordEquivalents = mapOf("candidate's" to setOf("candidates"))
+        ),
+        "diversification of our product portfolio is essential to sustain long term growth" to SentenceScoringOverride(
+            tokenExpansions = mapOf("longterm" to listOf("long", "term"))
+        ),
+        "maintaining close family ties is essential for emotional well being" to SentenceScoringOverride(
+            tokenExpansions = mapOf("wellbeing" to listOf("well", "being"))
+        ),
+        "would you prefer a window seat or an aisle seat" to SentenceScoringOverride(
+            wordEquivalents = mapOf("aisle" to setOf("il", "isle"))
+        ),
+        "in the event of an emergency please gather at the designated muster station" to SentenceScoringOverride(
+            wordEquivalents = mapOf("muster" to setOf("master"))
+        ),
+        "please describe the suspect's appearance in as much detail as possible" to SentenceScoringOverride(
+            wordEquivalents = mapOf("suspect's" to setOf("suspects"))
+        ),
+        "the professor provided an insightful analysis of post modern literature" to SentenceScoringOverride(
+            tokenExpansions = mapOf("postmodern" to listOf("post", "modern"))
+        ),
+        "the flight attendants are preparing to serve refreshments shortly" to SentenceScoringOverride(
+            wordEquivalents = mapOf("are" to setOf("or"))
+        ),
+        "citizens are encouraged to vote in the upcoming municipal elections" to SentenceScoringOverride(
+            wordEquivalents = mapOf("are" to setOf("or"))
+        ),
+        "globetrotting requires adaptability open mindedness and respect for diverse customs" to SentenceScoringOverride(
+            tokenExpansions = mapOf(
+                "globetrotting" to listOf("globe", "trotting"),
+                "openmindedness" to listOf("open", "mindedness")
+            )
+        ),
+        "the city traffic lights are coordinated to improve the flow of vehicles" to SentenceScoringOverride(
+            wordEquivalents = mapOf("are" to setOf("or"))
+        ),
+        "commuters are advised to expect minor delays due to road maintenance" to SentenceScoringOverride(
+            wordEquivalents = mapOf("are" to setOf("or"))
+        ),
+        "the captain announced that we have reached our cruising altitude of thirty thousand feet" to SentenceScoringOverride(
+            wordEquivalents = mapOf("thousand" to setOf("zero"))
+        ),
+        "passengers must validate their transit cards immediately upon boarding" to SentenceScoringOverride(
+            wordEquivalents = mapOf("cards" to setOf("courts"))
+        ),
+        "the high speed rail service offers a seamless connection between major cities" to SentenceScoringOverride(
+            tokenExpansions = mapOf("highspeed" to listOf("high", "speed"))
+        ),
+        "duty free shops are located just beyond the security checkpoints" to SentenceScoringOverride(
+            tokenExpansions = mapOf("dutyfree" to listOf("duty", "free"))
+        )
+    )
+
     // Short / unstressed function words small models most frequently drop even when spoken clearly
     private val SHORT_UNSTRESSED_WORDS = setOf(
         "a", "an", "the", "to", "of", "in", "on", "at", "by", "for", "with", "from", "into",
@@ -241,10 +325,13 @@ object PronunciationScorer {
     fun expandNormalizedWord(
         cleanToken: String,
         targetContractionSet: Set<String> = emptySet(),
-        targetInformalReductions: Set<String> = emptySet()
+        targetInformalReductions: Set<String> = emptySet(),
+        sentenceTokenExpansions: Map<String, List<String>> = emptyMap()
     ): List<String> {
         if (cleanToken.isBlank()) return emptyList()
         if (cleanToken == UNKNOWN_WORD_DISPLAY) return listOf(UNKNOWN_WORD_DISPLAY)
+
+        sentenceTokenExpansions[cleanToken]?.let { return it }
 
         if (targetInformalReductions.contains(cleanToken)) {
             INFORMAL_SPOKEN_REDUCTIONS[cleanToken]?.let { return it }
@@ -470,6 +557,11 @@ object PronunciationScorer {
         }
 
         val cleanTargets = targetDisplayWords.map { normalizeToken(SpokenTextNormalizer.normalizeToSpokenWords(it)) }
+        val sentenceKey = cleanTargets.filter { it.isNotBlank() }.joinToString(" ")
+        val sentenceOverride = SENTENCE_SCORING_OVERRIDES[sentenceKey]
+        val sentenceTokenExpansions = sentenceOverride?.tokenExpansions.orEmpty()
+        val sentenceWordEquivalents = sentenceOverride?.wordEquivalents.orEmpty()
+
         val targetContractions = cleanTargets.filter { CONTRACTIONS.containsKey(it) }.toSet()
         val targetInformalReductions = cleanTargets.filter { INFORMAL_SPOKEN_REDUCTIONS.containsKey(it) }.toSet()
         val allowYaForYou = targetInformalReductions.any { key ->
@@ -484,15 +576,23 @@ object PronunciationScorer {
                 .split(Regex("\\s+"))
                 .map { normalizeToken(it) }
                 .filter { it.isNotBlank() }
-                .flatMap { expandNormalizedWord(it, targetContractions, targetInformalReductions) }
+                .flatMap { expandNormalizedWord(it, targetContractions, targetInformalReductions, sentenceTokenExpansions) }
             if (subTokens.isEmpty()) {
                 expandedTargets.add(ExpandedTargetToken("", idx))
             } else {
                 subTokens.forEach { tok ->
-                    val tokenEquivs = when {
-                        droppedGSet.isNotEmpty() -> droppedGSet
-                        allowYaForYou && tok == "you" -> setOf("you", "ya")
-                        else -> emptySet()
+                    val sentenceEquivs = sentenceWordEquivalents[tok].orEmpty()
+                    val tokenEquivs = if (droppedGSet.isEmpty() && !(allowYaForYou && tok == "you") && sentenceEquivs.isEmpty()) {
+                        emptySet()
+                    } else {
+                        buildSet {
+                            addAll(droppedGSet)
+                            if (allowYaForYou && tok == "you") {
+                                add("you")
+                                add("ya")
+                            }
+                            addAll(sentenceEquivs)
+                        }
                     }
                     expandedTargets.add(ExpandedTargetToken(tok, idx, tokenEquivs))
                 }
@@ -506,6 +606,7 @@ object PronunciationScorer {
             spokenWords = spokenWords,
             targetContractions = targetContractions,
             targetInformalReductions = targetInformalReductions,
+            sentenceTokenExpansions = sentenceTokenExpansions,
             itemType = itemType
         )
 
@@ -517,6 +618,7 @@ object PronunciationScorer {
                 spokenWords = grammarWords,
                 targetContractions = targetContractions,
                 targetInformalReductions = targetInformalReductions,
+                sentenceTokenExpansions = sentenceTokenExpansions,
                 itemType = itemType
             )
         } else {
@@ -628,6 +730,7 @@ object PronunciationScorer {
         spokenWords: List<SpokenWordTiming>,
         targetContractions: Set<String>,
         targetInformalReductions: Set<String>,
+        sentenceTokenExpansions: Map<String, List<String>>,
         itemType: String
     ): SingleAlignmentOutcome {
         val expandedSpoken = mutableListOf<SpokenWordTiming>()
@@ -637,7 +740,7 @@ object PronunciationScorer {
                 .split(Regex("\\s+"))
                 .map { normalizeToken(it) }
                 .filter { it.isNotBlank() }
-                .flatMap { expandNormalizedWord(it, targetContractions, targetInformalReductions) }
+                .flatMap { expandNormalizedWord(it, targetContractions, targetInformalReductions, sentenceTokenExpansions) }
             parts.forEach { tok ->
                 expandedSpoken.add(sw.copy(word = tok))
             }

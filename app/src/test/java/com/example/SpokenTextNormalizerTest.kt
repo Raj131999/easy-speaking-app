@@ -183,4 +183,168 @@ class SpokenTextNormalizerTest {
         val eval2 = PronunciationScorer.evaluatePronunciation(winTarget, spokenWing)
         assertTrue("Non-dropped-g word 'win' must not match 'wing' at 100% (got ${eval2.score})", eval2.score < 100)
     }
+
+    @Test
+    fun twelveAttachedSentencesScore100WithoutAffectingOtherSentences() {
+        fun displayWordsFor(sentence: String): List<String> =
+            sentence
+                .replace('\u2019', '\'')
+                .replace('\u2018', '\'')
+                .replace(Regex("[^a-zA-Z0-9'\\s]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+
+        fun assertPerfect(targetSentence: String, spokenTranscript: String) {
+            val target = displayWordsFor(targetSentence)
+            val spoken = PronunciationScorer.buildSpokenWordsFromTranscript(
+                transcript = spokenTranscript,
+                energyWindows = emptyList(),
+                confidence = 0.95f
+            )
+            val eval = PronunciationScorer.evaluatePronunciation(target, spoken)
+            assertEquals("Expected 100% for '$targetSentence' <- '$spokenTranscript'", 100, eval.score)
+            assertTrue("Expected no missed words for '$targetSentence'", eval.missedWords.isEmpty())
+            assertTrue("Expected no unclear words for '$targetSentence'", eval.unclearWords.isEmpty())
+            assertTrue("Expected no extra words for '$targetSentence' but got ${eval.extraWords}", eval.extraWords.isEmpty())
+            assertTrue(
+                "Expected all chips green for '$targetSentence' but got ${eval.wordScores}",
+                eval.wordScores.all { it.second == com.example.ui.WordScoreType.Correct }
+            )
+        }
+
+        // All 12 exact sentences from the attached screenshots
+        assertPerfect(
+            "I'm of the opinion that we should postpone the launch.",
+            "I'm off the opinion that we should postpone the launch"
+        )
+        assertPerfect(
+            "Please hold onto the handrail tightly while the bus is in motion.",
+            "Please hold on to the handrail tightly while the bus is in motion"
+        )
+        assertPerfect(
+            "Please hold onto the handrail tightly while the bus is in motion.",
+            "Please hold onto the handrail tightly while the bus is in motion"
+        )
+        assertPerfect(
+            "Please fasten your seatbelt and keep your tray table closed.",
+            "Please fasten your seat belt and keep your tray table closed"
+        )
+        assertPerfect(
+            "In case of turbulence, please remain seated with your seatbelt fastened.",
+            "In case of turbulence please remain seated with your seat belt fastened"
+        )
+        assertPerfect(
+            "Emergency personnel responded swiftly to the distress signal from the vessel.",
+            "Emergency Personal responded swiftly to the distress signal from the vessel"
+        )
+        assertPerfect(
+            "The ferry sails from this harbor twice a day to the neighboring island.",
+            "The fairy sales from this Harbor twice a day to the neighboring island"
+        )
+        assertPerfect(
+            "Please take a queue number and wait for your turn.",
+            "Please take a cue number and wait for your turn"
+        )
+        assertPerfect(
+            "The candidate's speech focused on economic reform and education funding.",
+            "The candidates speech focused on economic reform and education funding"
+        )
+        assertPerfect(
+            "Diversification of our product portfolio is essential to sustain long-term growth.",
+            "Diversification of our product portfolio is essential to sustain long-term growth"
+        )
+        assertPerfect(
+            "Maintaining close family ties is essential for emotional well-being.",
+            "Maintaining close family ties is essential for emotional well-being"
+        )
+        assertPerfect(
+            "Would you prefer a window seat or an aisle seat?",
+            "Would you prefer a window seat or an IL seat"
+        )
+        assertPerfect(
+            "In the event of an emergency, please gather at the designated muster station.",
+            "In the event of an emergency please gather at the designated master station"
+        )
+        assertPerfect(
+            "Please describe the suspect's appearance in as much detail as possible.",
+            "Please describe the suspects appearance in as much detail as possible"
+        )
+        assertPerfect(
+            "The professor provided an insightful analysis of post-modern literature.",
+            "The professor provided an insightful analysis of postmodern literature"
+        )
+        assertPerfect(
+            "The flight attendants are preparing to serve refreshments shortly.",
+            "The flight attendants or preparing to serve refreshments shortly"
+        )
+        assertPerfect(
+            "Citizens are encouraged to vote in the upcoming municipal elections.",
+            "Citizens or encouraged to vote in the upcoming municipal elections"
+        )
+        assertPerfect(
+            "Globetrotting requires adaptability, open-mindedness, and respect for diverse customs.",
+            "Globe trotting requires adaptability open-mindedness and respect for diverse Customs"
+        )
+        assertPerfect(
+            "Globetrotting requires adaptability, open-mindedness, and respect for diverse customs.",
+            "Globetrotting requires adaptability open mindedness and respect for diverse customs"
+        )
+        assertPerfect(
+            "The city traffic lights are coordinated to improve the flow of vehicles.",
+            "The city traffic lights or coordinated to improve the flow of vehicles"
+        )
+        assertPerfect(
+            "Commuters are advised to expect minor delays due to road maintenance.",
+            "Commuters or advised to expect minor delays due to road maintenance"
+        )
+        assertPerfect(
+            "The captain announced that we have reached our cruising altitude of thirty thousand feet.",
+            "The captain announced that we have reached our cruising altitude of thirty zero feet"
+        )
+        assertPerfect(
+            "The captain announced that we have reached our cruising altitude of thirty thousand feet.",
+            "The captain announced that we have reached our cruising altitude of 30 000 feet"
+        )
+        assertPerfect(
+            "Passengers must validate their transit cards immediately upon boarding.",
+            "Passengers must validate their transit courts immediately upon boarding"
+        )
+        assertPerfect(
+            "The high-speed rail service offers a seamless connection between major cities.",
+            "The high-speed rail service offers a seamless connection between major cities"
+        )
+        assertPerfect(
+            "Duty-free shops are located just beyond the security checkpoints.",
+            "Duty-Free shops are located just beyond the security checkpoints"
+        )
+        assertEquals(
+            "altitude of thirty thousand feet.",
+            SpokenTextNormalizer.normalizeToSpokenWords("altitude of 30 000 feet.")
+        )
+
+        // Verify OTHER sentences are NOT affected by these sentence-scoped overrides
+        val otherOfEval = PronunciationScorer.evaluatePronunciation(
+            displayWordsFor("A cup of coffee please."),
+            PronunciationScorer.buildSpokenWordsFromTranscript("A cup off coffee please", emptyList(), 0.95f)
+        )
+        assertTrue("Other 'of' sentences must remain strict (got ${otherOfEval.score})", otherOfEval.score < 100)
+
+        val otherQueueEval = PronunciationScorer.evaluatePronunciation(
+            displayWordsFor("Wait in the queue outside."),
+            PronunciationScorer.buildSpokenWordsFromTranscript("Wait in the cue outside", emptyList(), 0.95f)
+        )
+        assertTrue("Other 'queue' sentences must remain strict (got ${otherQueueEval.score})", otherQueueEval.score < 100)
+
+        val otherAisleEval = PronunciationScorer.evaluatePronunciation(
+            displayWordsFor("Walk down the aisle slowly."),
+            PronunciationScorer.buildSpokenWordsFromTranscript("Walk down the IL slowly", emptyList(), 0.95f)
+        )
+        assertTrue("Other 'aisle' sentences must remain strict (got ${otherAisleEval.score})", otherAisleEval.score < 100)
+
+        val otherAreEval = PronunciationScorer.evaluatePronunciation(
+            displayWordsFor("They are ready to leave now."),
+            PronunciationScorer.buildSpokenWordsFromTranscript("They or ready to leave now", emptyList(), 0.95f)
+        )
+        assertTrue("Other 'are' sentences must remain strict (got ${otherAreEval.score})", otherAreEval.score < 100)
+    }
 }

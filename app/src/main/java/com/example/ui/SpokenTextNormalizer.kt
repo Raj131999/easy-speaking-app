@@ -109,7 +109,7 @@ object SpokenTextNormalizer {
     )
 
     private val COMMA_INTEGER_REGEX = Regex(
-        """(?<![A-Za-z0-9,])(-?)(\d{1,3}(?:,\d{3})+)(?![A-Za-z0-9,])"""
+        """(?<![A-Za-z0-9,])(-?)(\d{1,3}(?:,\s*\d{3})+|\d{1,3}(?:[\s\u00A0\u202F]+000)+)(?![A-Za-z0-9,])"""
     )
 
     private val NEGATIVE_INTEGER_REGEX = Regex(
@@ -257,10 +257,10 @@ object SpokenTextNormalizer {
             formatNumberWithOptionalDecimal(neg, wholeRaw, fracRaw)
         }
 
-        // 13. Comma-separated integers: 1,000, 28,000, 442,000
+        // 13. Comma/space-separated integers: 1,000, 28,000, 30 000, 442,000
         result = COMMA_INTEGER_REGEX.replace(result) { m ->
             val neg = m.groupValues[1] == "-"
-            val clean = m.groupValues[2].replace(",", "")
+            val clean = m.groupValues[2].replace(Regex("[,\\s\\u00A0\\u202F]"), "")
             val prefix = if (neg) "minus " else ""
             val value = clean.toLongOrNull()
             if (value != null) "$prefix${numberToWords(value)}" else m.value
