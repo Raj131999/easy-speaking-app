@@ -477,7 +477,15 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = active,
                                 onClick = { viewModel.updateDailyGoalXP(target) },
-                                label = { Text("$target XP") },
+                                label = { Text("$target Stars") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = null,
+                                        tint = if (active) Color(0xFFFDE047) else Color(0xFFF59E0B),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = PolishTeal,
                                     selectedLabelColor = Color.White
@@ -488,7 +496,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "30 XP = 2 short speaking exercises a day\n50 XP = Regular active workout\n100 XP = Fluent speaker drill mastery",
+                        text = "30 Stars = 2 short speaking exercises a day\n50 Stars = Regular active workout\n100 Stars = Fluent speaker drill mastery",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = Slate500,
                             lineHeight = 16.sp
@@ -631,7 +639,7 @@ fun SettingsScreen(
                     )
 
                     Text(
-                        text = "This will erase your daily streaks, total XP points, completed lesson statuses, and spaced-repetition schedules.",
+                        text = "This will erase your daily streaks, total stars earned, completed lesson statuses, and spaced-repetition schedules.",
                         style = MaterialTheme.typography.bodySmall.copy(color = Slate500)
                     )
 

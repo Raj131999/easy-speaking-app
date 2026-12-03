@@ -32,11 +32,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.EnglishViewModel
 import com.example.ui.SpokenTextNormalizer
+import com.example.ui.components.AnimatedWindingConnector
 import com.example.ui.components.MascotCoach
 import com.example.ui.components.MascotState
 import com.example.ui.components.PronunciationFeedbackChips
 import com.example.ui.components.SonicVoiceOrb
 import com.example.ui.components.SpokenVoiceToTextCard
+import com.example.ui.components.MapEmptySearchState
+import com.example.ui.components.MapSearchBar
+import com.example.ui.components.TactileMapHeaderBanner
+import com.example.ui.components.WindingMapStationRow
+import com.example.ui.components.filterMapItemsByQuery
+import com.example.ui.components.parseSearchNumber
 import com.example.ui.theme.*
 
 private fun cleanParagraphTitle(title: String): String {
@@ -117,14 +124,33 @@ fun ParagraphScreen(
         val selectedLevel by viewModel.paragraphSelectedLevel.collectAsState()
 
         val filteredList = remember(paragraphsList, searchQuery, selectedLevel) {
-            paragraphsList.filter { item ->
-                val matchesSearch = searchQuery.isBlank() ||
-                    item.title.contains(searchQuery, ignoreCase = true) ||
-                    item.text.contains(searchQuery, ignoreCase = true)
-                val matchesLevel = selectedLevel == "All" ||
+            val levelFiltered = paragraphsList.filter { item ->
+                selectedLevel == "All" ||
                     item.level.equals(selectedLevel, ignoreCase = true) ||
                     (selectedLevel.equals("Basic", ignoreCase = true) && item.level.equals("Beginner", ignoreCase = true))
-                matchesSearch && matchesLevel
+            }
+            val matchedInLevel = filterMapItemsByQuery(
+                items = levelFiltered,
+                query = searchQuery,
+                numberOf = { _, item -> item.id },
+                matchesText = { item, q ->
+                    cleanParagraphTitle(item.title).contains(q, ignoreCase = true) ||
+                        item.title.contains(q, ignoreCase = true) ||
+                        item.text.contains(q, ignoreCase = true)
+                }
+            )
+            val targetNum = parseSearchNumber(searchQuery)
+            if (targetNum != null && selectedLevel != "All" && matchedInLevel.none { it.id == targetNum }) {
+                val exactGlobal = paragraphsList.firstOrNull { it.id == targetNum }
+                if (exactGlobal != null) listOf(exactGlobal) + matchedInLevel else matchedInLevel
+            } else {
+                matchedInLevel
+            }
+        }
+
+        LaunchedEffect(searchQuery, selectedLevel) {
+            if (searchQuery.isNotBlank()) {
+                mapListState.scrollToItem(0)
             }
         }
 
@@ -161,85 +187,24 @@ fun ParagraphScreen(
                     .background(PolishBg)
                     .padding(innerPadding)
             ) {
-                // Header guidance
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Slate100),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PolishTealBg)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Map,
-                                contentDescription = "Map Guidance",
-                                tint = PolishTeal,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "LITERATURE VALLEY (${paragraphsList.size} Checkpoints)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = PolishTeal,
-                                    letterSpacing = 0.8.sp
-                                )
-                            )
-                            Text(
-                                text = "Train long-form reading fluency across speeches, literature, and essays.",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Slate500
-                                )
-                            )
-                        }
-                    }
-                }
+                val paraLipColor = Color(0xFFBE123C)
+                TactileMapHeaderBanner(
+                    badgeLabel = "LITERATURE VALLEY (${paragraphsList.size} Checkpoints)",
+                    subtitle = "Train long-form reading fluency across speeches, literature, and essays.",
+                    completedCount = parasCompletedCount,
+                    totalCount = paragraphsList.size,
+                    primaryColor = Rose500,
+                    lipColor = paraLipColor,
+                    icon = Icons.Default.Article
+                )
 
                 // Search Bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search ${paragraphsList.size} paragraphs...", fontSize = 14.sp, color = Slate400) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = Slate400,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedBorderColor = PolishTeal,
-                        unfocusedBorderColor = Slate200
-                    )
+                MapSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search ${paragraphsList.size} paragraphs or #number...",
+                    accentColor = Rose500,
+                    testTagName = "paragraph_search_input"
                 )
 
                 // Filter Chips
@@ -264,7 +229,7 @@ fun ParagraphScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = Color.White,
                                 labelColor = Slate500,
-                                selectedContainerColor = PolishTeal,
+                                selectedContainerColor = Rose500,
                                 selectedLabelColor = Color.White
                             ),
                             border = FilterChipDefaults.filterChipBorder(
@@ -277,76 +242,50 @@ fun ParagraphScreen(
                     }
                 }
 
-                // Map Path
-                LazyColumn(
-                    state = mapListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                ) {
-                    itemsIndexed(filteredList) { index, para ->
-                        val isCompleted = para.isCompleted
-                        val isFirstUncompleted = filteredList.indexOfFirst { !it.isCompleted } == index
-                        val isActive = isFirstUncompleted || (filteredList.all { it.isCompleted } && index == 0)
-                        val isLeft = index % 2 == 0
+                if (filteredList.isEmpty() && searchQuery.isNotBlank()) {
+                    MapEmptySearchState(
+                        query = searchQuery,
+                        accentColor = Rose500,
+                        onClearSearch = { searchQuery = "" }
+                    )
+                } else {
+                    // Animated Winding Map Path
+                    LazyColumn(
+                        state = mapListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        itemsIndexed(filteredList) { index, para ->
+                            val isCompleted = para.isCompleted
+                            val isFirstUncompleted = filteredList.indexOfFirst { !it.isCompleted } == index
+                            val isActive = isFirstUncompleted || (filteredList.all { it.isCompleted } && index == 0)
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                            WindingMapStationRow(
+                                index = index,
+                                number = para.id,
+                                title = cleanParagraphTitle(para.title),
+                                subtitle = para.text,
+                                score = if (para.maxAccuracy > 0) para.maxAccuracy else null,
+                                isCompleted = isCompleted,
+                                isActive = isActive,
+                                accentColor = Rose500,
+                                accentLipColor = paraLipColor,
+                                onClick = {
                                     viewModel.activeParagraph.value = para
                                     viewModel.lastScore.value = null
                                     viewModel.scoredWords.value = emptyList()
                                 }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isLeft) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = cleanParagraphTitle(para.title),
-                                        subtitle = para.text,
-                                        score = if (para.maxAccuracy > 0) para.maxAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = para.id
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Box(modifier = Modifier.weight(1f))
-                            } else {
-                                Box(modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.width(12.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = para.id
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = cleanParagraphTitle(para.title),
-                                        subtitle = para.text,
-                                        score = if (para.maxAccuracy > 0) para.maxAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                            }
-                        }
+                            )
 
-                        if (index < filteredList.size - 1) {
-                            MapConnector()
+                            if (index < filteredList.size - 1) {
+                                AnimatedWindingConnector(
+                                    fromLeft = index % 2 == 0,
+                                    isCompletedSegment = isCompleted,
+                                    accentColor = Rose500
+                                )
+                            }
                         }
                     }
                 }

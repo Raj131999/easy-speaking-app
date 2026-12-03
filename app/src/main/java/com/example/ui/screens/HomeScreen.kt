@@ -35,9 +35,15 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.ui.EnglishViewModel
 import com.example.ui.Screen
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import com.example.ui.components.AnimatedStarIcon
 import com.example.ui.components.HolographicCard
 import com.example.ui.components.PhoneticMouthGuideDialog
 import com.example.ui.components.SpeechBubblePopDialog
+import com.example.ui.components.WindingCoursePath
 import com.example.ui.theme.*
 
 @Composable
@@ -145,9 +151,9 @@ fun HomeScreen(
             )
         }
 
-        // --- SKILL TREE PATH ---
+        // --- WINDING ANIMATED COURSE PATH ---
         item {
-            SkillTreePath(
+            WindingCoursePath(
                 grammarComp = grammarComp,
                 grammarDone = grammarDone,
                 grammarTotal = grammar.size,
@@ -378,10 +384,20 @@ fun VoiceStudioToolsRow(
 @Composable
 fun StreakHeaderCard(progress: UserProgress?) {
     val streak = progress?.currentStreak ?: 0
-    val todayXp = progress?.todayXP ?: 0
-    val targetXp = progress?.dailyGoalXP ?: 50
-    val totalXp = progress?.totalXP ?: 0
-    val progressFraction = (todayXp.toFloat() / targetXp).coerceIn(0f, 1f)
+    val todayStars = progress?.todayXP ?: 0
+    val targetStars = progress?.dailyGoalXP ?: 50
+    val totalStars = progress?.totalXP ?: 0
+    val progressFraction = (todayStars.toFloat() / targetStars.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "dailyStarProgress"
+    )
+    val animatedTotalStars by animateIntAsState(
+        targetValue = totalStars,
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "totalStarsCount"
+    )
 
     HolographicCard(
         maxTiltAngle = 8f,
@@ -418,41 +434,67 @@ fun StreakHeaderCard(progress: UserProgress?) {
                         )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (streak > 0) "$streak Day Streak · $totalXp XP" else "Start Today's Session",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (streak > 0) "$streak Day Streak" else "Start Today's Session",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
                         )
-                    )
+                        if (streak > 0 || totalStars > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    AnimatedStarIcon(size = 15.dp, twinkle = true)
+                                    Text(
+                                        text = "$animatedTotalStars",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFFFDE047)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Daily Goal: $todayXp / $targetXp XP",
+                            text = "Daily Goal: $todayStars / $targetStars Stars",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFFCCFBF1)
                             )
                         )
                         Text(
-                            text = "${(progressFraction * 100).toInt()}%",
+                            text = "${(animatedProgress * 100).toInt()}%",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF5EEAD4)
+                                color = Color(0xFFFDE047)
                             )
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
-                        progress = { progressFraction },
+                        progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = Color(0xFF2DD4BF),
+                            .height(9.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        color = Color(0xFFFBBF24),
                         trackColor = Color.White.copy(alpha = 0.18f),
                     )
                 }
@@ -462,16 +504,11 @@ fun StreakHeaderCard(progress: UserProgress?) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(Color.White.copy(alpha = 0.14f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = "Streak Flame",
-                        tint = Color(0xFFFB923C),
-                        modifier = Modifier.size(28.dp)
-                    )
+                    AnimatedStarIcon(size = 34.dp, twinkle = true)
                 }
             }
         }

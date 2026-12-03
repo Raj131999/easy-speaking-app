@@ -319,8 +319,14 @@ class EnglishRepository(private val englishDao: EnglishDao) {
         }
         awardXP(xpAmount)
         englishDao.insertXpClaim(DailyXpClaim(itemKey = itemKey, dateStr = todayStr))
-        Log.d("EnglishRepository", "Awarded $xpAmount XP for $itemKey on $todayStr")
+        Log.d("EnglishRepository", "Awarded $xpAmount stars for $itemKey on $todayStr")
         return true
+    }
+
+    suspend fun isRewardClaimedToday(itemKey: String): Boolean {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val todayStr = sdf.format(Date())
+        return englishDao.getXpClaimDate(itemKey) == todayStr
     }
 
     suspend fun deleteAllDailyXpClaims() {

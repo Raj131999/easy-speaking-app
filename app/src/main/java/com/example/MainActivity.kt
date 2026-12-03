@@ -258,57 +258,12 @@ fun MainShell(viewModel: EnglishViewModel) {
                 }
             }
 
-            // --- REWARD / GAMIFICATION XP CELEBRATION OVERLAY ---
-            rewardAmount?.let { xp ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(PolishNavy.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Card(
-                        shape = RoundedCornerShape(28.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth(0.88f)
-                            .padding(16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            com.example.ui.components.MascotCoach(
-                                state = com.example.ui.components.MascotState.CELEBRATING,
-                                coachMessage = "Awesome speaking!",
-                                size = 92.dp
-                            )
-
-                            com.example.ui.components.Trophy3DBadge(
-                                title = "DAILY MILESTONE",
-                                xpReward = xp,
-                                subtitle = "Fluency & pronunciation improving"
-                            )
-
-                            Button(
-                                onClick = { viewModel.showRewardOverlay.value = null },
-                                colors = ButtonDefaults.buttonColors(containerColor = PolishTeal),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Text("Continue", color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    LaunchedEffect(xp) {
-                        delay(2600)
-                        viewModel.showRewardOverlay.value = null
-                    }
-                }
+            // --- REWARD / GAMIFICATION STAR CELEBRATION OVERLAY ---
+            rewardAmount?.let { stars ->
+                com.example.ui.components.StarCelebrationOverlay(
+                    starsEarned = stars,
+                    onDismiss = { viewModel.showRewardOverlay.value = null }
+                )
             }
         }
     }
@@ -317,6 +272,7 @@ fun MainShell(viewModel: EnglishViewModel) {
 @Composable
 fun HeaderBar(progress: com.example.data.UserProgress?) {
     val streak = progress?.currentStreak ?: 0
+    val totalStars = progress?.totalXP ?: 0
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -370,33 +326,10 @@ fun HeaderBar(progress: com.example.data.UserProgress?) {
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Orange50,
-                border = androidx.compose.foundation.BorderStroke(1.dp, Orange100)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = "Day streak",
-                        tint = Orange600,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "$streak",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Orange600
-                        )
-                    )
-                }
-            }
+            com.example.ui.components.AnimatedStarCounterPill(stars = totalStars)
+            com.example.ui.components.AnimatedStreakPill(streak = streak)
         }
     }
 }

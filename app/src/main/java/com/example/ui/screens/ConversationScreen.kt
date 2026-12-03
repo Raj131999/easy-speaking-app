@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,12 +33,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.EnglishViewModel
+import com.example.ui.components.AnimatedWindingConnector
 import com.example.ui.components.MascotCoach
 import com.example.ui.components.MascotState
 import com.example.ui.components.PronunciationFeedbackChips
 import com.example.ui.components.SonicVoiceOrb
 import com.example.ui.components.SpokenVoiceToTextCard
+import com.example.ui.components.MapEmptySearchState
+import com.example.ui.components.MapSearchBar
+import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.Trophy3DBadge
+import com.example.ui.components.WindingMapStationRow
+import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.theme.*
 
 private fun cleanConversationTitle(title: String): String {
@@ -183,132 +190,97 @@ fun ConversationScreen(
                     .background(PolishBg)
                     .padding(innerPadding)
             ) {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Slate100),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PolishTealBg)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Map,
-                                contentDescription = "Map Guidance",
-                                tint = PolishTeal,
-                                modifier = Modifier.size(24.dp)
-                            )
+                var searchQuery by rememberSaveable { mutableStateOf("") }
+                val filteredConversations = remember(conversationsList, searchQuery) {
+                    filterMapItemsByQuery(
+                        items = conversationsList,
+                        query = searchQuery,
+                        numberOf = { idx, _ -> idx + 1 },
+                        matchesText = { item, q ->
+                            cleanConversationTitle(item.title).contains(q, ignoreCase = true) ||
+                                item.title.contains(q, ignoreCase = true) ||
+                                item.scenario.contains(q, ignoreCase = true)
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "CONVERSATIONAL DISTRICT",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = PolishTeal,
-                                    letterSpacing = 0.8.sp
-                                )
-                            )
-                            Text(
-                                text = "Practice real-life roleplays across 3 difficulty levels and pass the comprehension check.",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Slate500
-                                )
-                            )
-                        }
+                    )
+                }
+
+                LaunchedEffect(searchQuery) {
+                    if (searchQuery.isNotBlank()) {
+                        mapListState.scrollToItem(0)
                     }
                 }
 
-                LazyColumn(
-                    state = mapListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                ) {
-                    itemsIndexed(conversationsList) { index, conversation ->
-                        val isCompleted = conversation.isCompleted
-                        val completedCount = listOf(
-                            conversation.isBasicCompleted,
-                            conversation.isIntermediateCompleted,
-                            conversation.isAdvancedCompleted
-                        ).count { it }
-                        val isFirstUncompleted = conversationsList.indexOfFirst { !it.isCompleted } == index
-                        val isActive = isFirstUncompleted || (conversationsList.all { it.isCompleted } && index == 0)
-                        val statusText = when {
-                            isCompleted -> "Mastered (3/3 Levels)"
-                            completedCount > 0 -> "In Progress ($completedCount/3 Levels)"
-                            else -> "0/3 Levels Completed"
-                        }
-                        val isLeft = index % 2 == 0
+                TactileMapHeaderBanner(
+                    badgeLabel = "CONVERSATIONAL DISTRICT",
+                    subtitle = "Practice real-life roleplays across 3 difficulty levels and pass the comprehension check.",
+                    completedCount = conversationsCompletedCount,
+                    totalCount = conversationsList.size,
+                    primaryColor = PolishTeal,
+                    lipColor = PolishTealDark,
+                    icon = Icons.Default.RecordVoiceOver
+                )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                MapSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search ${conversationsList.size} conversations or #number...",
+                    accentColor = PolishTeal,
+                    testTagName = "conversation_search_input"
+                )
+
+                if (filteredConversations.isEmpty() && searchQuery.isNotBlank()) {
+                    MapEmptySearchState(
+                        query = searchQuery,
+                        accentColor = PolishTeal,
+                        onClearSearch = { searchQuery = "" }
+                    )
+                } else {
+                    LazyColumn(
+                        state = mapListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        itemsIndexed(filteredConversations) { index, conversation ->
+                            val isCompleted = conversation.isCompleted
+                            val completedCount = listOf(
+                                conversation.isBasicCompleted,
+                                conversation.isIntermediateCompleted,
+                                conversation.isAdvancedCompleted
+                            ).count { it }
+                            val isFirstUncompleted = filteredConversations.indexOfFirst { !it.isCompleted } == index
+                            val isActive = isFirstUncompleted || (filteredConversations.all { it.isCompleted } && index == 0)
+                            val statusText = when {
+                                isCompleted -> "Mastered (3/3 Levels)"
+                                completedCount > 0 -> "In Progress ($completedCount/3 Levels)"
+                                else -> "0/3 Levels Completed"
+                            }
+                            val displayNumber = conversationsList.indexOfFirst { it.id == conversation.id }.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+
+                            WindingMapStationRow(
+                                index = index,
+                                number = displayNumber,
+                                title = cleanConversationTitle(conversation.title),
+                                subtitle = conversation.scenario,
+                                score = if (isCompleted) 100 else if (completedCount > 0) (completedCount * 100 / 3) else null,
+                                isCompleted = isCompleted,
+                                isActive = isActive,
+                                accentColor = PolishTeal,
+                                accentLipColor = PolishTealDark,
+                                customStatusText = statusText,
+                                onClick = {
                                     viewModel.selectConversation(conversation)
                                 }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isLeft) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = cleanConversationTitle(conversation.title),
-                                        subtitle = conversation.scenario,
-                                        score = if (isCompleted) 100 else if (completedCount > 0) (completedCount * 100 / 3) else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal,
-                                        customStatusText = statusText
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f))
-                            } else {
-                                Box(modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = cleanConversationTitle(conversation.title),
-                                        subtitle = conversation.scenario,
-                                        score = if (isCompleted) 100 else if (completedCount > 0) (completedCount * 100 / 3) else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal,
-                                        customStatusText = statusText
-                                    )
-                                }
-                            }
-                        }
+                            )
 
-                        if (index < conversationsList.size - 1) {
-                            MapConnector()
+                            if (index < filteredConversations.size - 1) {
+                                AnimatedWindingConnector(
+                                    fromLeft = index % 2 == 0,
+                                    isCompletedSegment = isCompleted,
+                                    accentColor = PolishTeal
+                                )
+                            }
                         }
                     }
                 }
@@ -1247,7 +1219,7 @@ fun ConversationScreen(
                                             shape = RoundedCornerShape(14.dp)
                                         ) {
                                             Text(
-                                                text = "Complete (+$expectedXp XP)",
+                                                text = "Complete (+$expectedXp ★)",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -1339,7 +1311,7 @@ fun ConversationScreen(
                             ) {
                                 Trophy3DBadge(
                                     title = "$completedLevelName Mastery",
-                                    xpReward = completedLevelXp,
+                                    starReward = completedLevelXp,
                                     subtitle = "Dialogue Roleplay Complete"
                                 )
 
@@ -1388,10 +1360,11 @@ fun ConversationScreen(
                                                     )
                                                 )
                                                 Text(
-                                                    text = if (isDone) "Done" else "${xp}XP",
+                                                    text = if (isDone) "Done" else "$xp ★",
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontSize = 10.sp,
-                                                        color = if (isDone) Emerald600 else Slate500
+                                                        color = if (isDone) Emerald600 else PolishAmberText,
+                                                        fontWeight = FontWeight.Bold
                                                     )
                                                 )
                                             }

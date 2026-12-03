@@ -43,11 +43,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,19 +100,54 @@ fun MascotCoach(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "mascotFloat")
     val floatOffset by infiniteTransition.animateFloat(
-        initialValue = -2.5f,
-        targetValue = 2.5f,
+        initialValue = if (state == MascotState.CELEBRATING) -6.5f else -3.0f,
+        targetValue = if (state == MascotState.CELEBRATING) 2.5f else 3.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            animation = tween(
+                durationMillis = if (state == MascotState.CELEBRATING) 520 else 1500,
+                easing = FastOutSlowInEasing
+            ),
             repeatMode = RepeatMode.Reverse
         ),
         label = "mascotBob"
+    )
+    val tiltAngle by infiniteTransition.animateFloat(
+        initialValue = if (state == MascotState.CELEBRATING) -7f else -2.5f,
+        targetValue = if (state == MascotState.CELEBRATING) 7f else 2.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (state == MascotState.CELEBRATING) 640 else 2400,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mascotTilt"
+    )
+    val sparklePulse by infiniteTransition.animateFloat(
+        initialValue = 0.7f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mascotSparkle"
     )
     val levelScale by animateFloatAsState(
         targetValue = if (state == MascotState.LISTENING) 1f + (audioLevel.coerceIn(0f, 1f) * 0.14f) else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "mascotScale"
     )
+    var isBlinking by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        while (true) {
+            delay(3200)
+            if (state == MascotState.IDLE || state == MascotState.ENCOURAGING) {
+                isBlinking = true
+                delay(140)
+                isBlinking = false
+            }
+        }
+    }
 
     Column(
         modifier = modifier,
@@ -151,6 +188,7 @@ fun MascotCoach(
                 .size(size)
                 .graphicsLayer {
                     translationY = floatOffset
+                    rotationZ = tiltAngle
                     scaleX = levelScale
                     scaleY = levelScale
                 }
@@ -227,6 +265,19 @@ fun MascotCoach(
             val eyeDx = headR * 0.34f
             when (state) {
                 MascotState.CELEBRATING -> {
+                    // Twinkling golden celebration stars beside mascot
+                    drawFivePointStar(
+                        center = Offset(cx - headR * 1.18f, cy - headR * 0.92f),
+                        outerRadius = headR * 0.24f * sparklePulse,
+                        innerRadius = headR * 0.11f * sparklePulse,
+                        color = Color(0xFFFACC15)
+                    )
+                    drawFivePointStar(
+                        center = Offset(cx + headR * 1.15f, cy - headR * 0.84f),
+                        outerRadius = headR * 0.20f * (1.85f - sparklePulse),
+                        innerRadius = headR * 0.09f * (1.85f - sparklePulse),
+                        color = Color(0xFFF59E0B)
+                    )
                     drawArc(
                         color = PolishNavy,
                         startAngle = 200f,
@@ -256,7 +307,17 @@ fun MascotCoach(
                     )
                 }
                 MascotState.ENCOURAGING -> {
-                    drawCircle(color = PolishNavy, radius = headR * 0.1f, center = Offset(cx - eyeDx, eyeY))
+                    if (isBlinking) {
+                        drawLine(
+                            color = PolishNavy,
+                            start = Offset(cx - eyeDx - headR * 0.10f, eyeY),
+                            end = Offset(cx - eyeDx + headR * 0.10f, eyeY),
+                            strokeWidth = w * 0.045f,
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawCircle(color = PolishNavy, radius = headR * 0.1f, center = Offset(cx - eyeDx, eyeY))
+                    }
                     drawArc(
                         color = PolishNavy,
                         startAngle = 200f,
@@ -286,8 +347,25 @@ fun MascotCoach(
                     )
                 }
                 MascotState.IDLE -> {
-                    drawCircle(color = PolishNavy, radius = headR * 0.10f, center = Offset(cx - eyeDx, eyeY))
-                    drawCircle(color = PolishNavy, radius = headR * 0.10f, center = Offset(cx + eyeDx, eyeY))
+                    if (isBlinking) {
+                        drawLine(
+                            color = PolishNavy,
+                            start = Offset(cx - eyeDx - headR * 0.10f, eyeY),
+                            end = Offset(cx - eyeDx + headR * 0.10f, eyeY),
+                            strokeWidth = w * 0.042f,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = PolishNavy,
+                            start = Offset(cx + eyeDx - headR * 0.10f, eyeY),
+                            end = Offset(cx + eyeDx + headR * 0.10f, eyeY),
+                            strokeWidth = w * 0.042f,
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawCircle(color = PolishNavy, radius = headR * 0.10f, center = Offset(cx - eyeDx, eyeY))
+                        drawCircle(color = PolishNavy, radius = headR * 0.10f, center = Offset(cx + eyeDx, eyeY))
+                    }
                     drawArc(
                         color = PolishNavy,
                         startAngle = 20f,
@@ -403,14 +481,25 @@ fun SonicVoiceOrb(
 @Composable
 fun Trophy3DBadge(
     title: String,
-    xpReward: Int,
+    starReward: Int,
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    val infinite = rememberInfiniteTransition(label = "trophyPulse")
+    val badgeScale by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "trophyBadgeScale"
+    )
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(0xFFFFFBEB),
-        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+        border = BorderStroke(1.2.dp, Color(0xFFFDE68A)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -424,6 +513,7 @@ fun Trophy3DBadge(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(50.dp)
+                    .scale(badgeScale)
                     .shadow(4.dp, CircleShape)
                     .clip(CircleShape)
                     .background(
@@ -457,17 +547,24 @@ fun Trophy3DBadge(
             }
 
             Surface(
-                color = PolishAmberBg,
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFFDE68A)),
                 shape = RoundedCornerShape(999.dp)
             ) {
-                Text(
-                    text = "+$xpReward XP",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = PolishAmberText
-                    ),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedStarIcon(size = 16.dp, twinkle = true)
+                    Text(
+                        text = "+$starReward",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = PolishAmberText
+                        )
+                    )
+                }
             }
         }
     }

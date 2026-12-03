@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,12 +35,18 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.EnglishViewModel
 import com.example.ui.SpokenTextNormalizer
 import com.example.ui.Screen
+import com.example.ui.components.AnimatedWindingConnector
 import com.example.ui.components.MascotCoach
 import com.example.ui.components.MascotState
 import com.example.ui.components.PhoneticMouthGuideDialog
 import com.example.ui.components.PronunciationFeedbackChips
 import com.example.ui.components.SonicVoiceOrb
 import com.example.ui.components.SpokenVoiceToTextCard
+import com.example.ui.components.MapEmptySearchState
+import com.example.ui.components.MapSearchBar
+import com.example.ui.components.TactileMapHeaderBanner
+import com.example.ui.components.WindingMapStationRow
+import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.components.resolvePhoneticGuideSound
 import com.example.ui.theme.*
 
@@ -147,125 +154,90 @@ fun DailySentencesScreen(
                     .background(PolishBg)
                     .padding(innerPadding)
             ) {
-                // Header guidance card
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Slate100),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PolishTealBg)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Map,
-                                contentDescription = "Map Guidance",
-                                tint = PolishTeal,
-                                modifier = Modifier.size(24.dp)
-                            )
+                val dailyLipColor = Color(0xFFC2410C)
+                var searchQuery by rememberSaveable { mutableStateOf("") }
+                val filteredSentences = remember(sentences, searchQuery) {
+                    filterMapItemsByQuery(
+                        items = sentences,
+                        query = searchQuery,
+                        numberOf = { idx, _ -> idx + 1 },
+                        matchesText = { sentence, q ->
+                            sentence.text.contains(q, ignoreCase = true) ||
+                                sentence.category.contains(q, ignoreCase = true) ||
+                                sentence.soundFocus.contains(q, ignoreCase = true)
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "DAILY WORKOUT TRAIL",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = PolishTeal,
-                                    letterSpacing = 1.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Tap any station on the trail below. Score 75%+ to complete a location!",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Slate500
-                                )
-                            )
-                        }
+                    )
+                }
+
+                LaunchedEffect(searchQuery) {
+                    if (searchQuery.isNotBlank()) {
+                        mapListState.scrollToItem(0)
                     }
                 }
 
-                // Map Path
-                LazyColumn(
-                    state = mapListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                ) {
-                    itemsIndexed(sentences) { index, sentence ->
-                        val isCompleted = sentence.isCompleted || sentence.lastAccuracy >= 75
-                        val isFirstUncompleted = sentences.indexOfFirst { !it.isCompleted && it.lastAccuracy < 75 } == index
-                        val isActive = isFirstUncompleted || (sentences.all { it.isCompleted || it.lastAccuracy >= 75 } && index == 0)
-                        val isLeft = index % 2 == 0
+                TactileMapHeaderBanner(
+                    badgeLabel = "DAILY WORKOUT TRAIL",
+                    subtitle = "Tap any station on the trail below. Score 75%+ to complete a location!",
+                    completedCount = completedCount,
+                    totalCount = sentences.size,
+                    primaryColor = Orange500,
+                    lipColor = dailyLipColor,
+                    icon = Icons.Default.Bolt
+                )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                MapSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search ${sentences.size} sentences or #number...",
+                    accentColor = Orange500,
+                    testTagName = "daily_sentences_search_input"
+                )
+
+                if (filteredSentences.isEmpty() && searchQuery.isNotBlank()) {
+                    MapEmptySearchState(
+                        query = searchQuery,
+                        accentColor = Orange500,
+                        onClearSearch = { searchQuery = "" }
+                    )
+                } else {
+                    // Animated Winding Map Path
+                    LazyColumn(
+                        state = mapListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        itemsIndexed(filteredSentences) { index, sentence ->
+                            val isCompleted = sentence.isCompleted || sentence.lastAccuracy >= 75
+                            val isFirstUncompleted = filteredSentences.indexOfFirst { !it.isCompleted && it.lastAccuracy < 75 } == index
+                            val isActive = isFirstUncompleted || (filteredSentences.all { it.isCompleted || it.lastAccuracy >= 75 } && index == 0)
+                            val displayNumber = sentences.indexOfFirst { it.id == sentence.id }.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+
+                            WindingMapStationRow(
+                                index = index,
+                                number = displayNumber,
+                                title = sentence.category,
+                                subtitle = sentence.text,
+                                score = if (sentence.lastAccuracy > 0) sentence.lastAccuracy else null,
+                                isCompleted = isCompleted,
+                                isActive = isActive,
+                                accentColor = Orange500,
+                                accentLipColor = dailyLipColor,
+                                onClick = {
                                     viewModel.activeDailySentence.value = sentence
                                     viewModel.lastScore.value = null
                                     viewModel.scoredWords.value = emptyList()
                                 }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isLeft) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = sentence.category,
-                                        subtitle = sentence.text,
-                                        score = if (sentence.lastAccuracy > 0) sentence.lastAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f))
-                            } else {
-                                Box(modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = sentence.category,
-                                        subtitle = sentence.text,
-                                        score = if (sentence.lastAccuracy > 0) sentence.lastAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                            }
-                        }
+                            )
 
-                        if (index < sentences.size - 1) {
-                            MapConnector()
+                            if (index < filteredSentences.size - 1) {
+                                AnimatedWindingConnector(
+                                    fromLeft = index % 2 == 0,
+                                    isCompletedSegment = isCompleted,
+                                    accentColor = Orange500
+                                )
+                            }
                         }
                     }
                 }

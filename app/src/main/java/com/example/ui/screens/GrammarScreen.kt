@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,11 +36,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.EnglishViewModel
 import com.example.ui.SpokenTextNormalizer
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import com.example.ui.components.AnimatedWindingConnector
 import com.example.ui.components.MascotCoach
 import com.example.ui.components.MascotState
 import com.example.ui.components.PronunciationFeedbackChips
 import com.example.ui.components.SonicVoiceOrb
 import com.example.ui.components.SpokenVoiceToTextCard
+import com.example.ui.components.MapEmptySearchState
+import com.example.ui.components.MapSearchBar
+import com.example.ui.components.TactileMapHeaderBanner
+import com.example.ui.components.WindingMapStationRow
+import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -245,255 +253,202 @@ fun GrammarScreen(
 
                 if (selectedTab == 0) {
                     // --- TAB 1: SPEECH PATTERNS TRAIL ---
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Card(
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, Slate100),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(PolishTealBg)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Map,
-                                        contentDescription = "Map Guidance",
-                                        tint = PolishTeal,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "GRAMMAR TRAIL",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = PolishTeal,
-                                            letterSpacing = 0.8.sp
-                                        )
-                                    )
-                                    Text(
-                                        text = "Master essential spoken grammar structures step-by-step on the trail.",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = Slate500
-                                        )
-                                    )
-                                }
+                    val grammarLipColor = Color(0xFF3730A3)
+                    var speechSearchQuery by rememberSaveable { mutableStateOf("") }
+                    val filteredSpeechLessons = remember(speechLessons, speechSearchQuery) {
+                        filterMapItemsByQuery(
+                            items = speechLessons,
+                            query = speechSearchQuery,
+                            numberOf = { idx, _ -> idx + 1 },
+                            matchesText = { item, q ->
+                                item.title.contains(q, ignoreCase = true) ||
+                                    item.speechPrompt.contains(q, ignoreCase = true) ||
+                                    item.level.contains(q, ignoreCase = true) ||
+                                    item.category.contains(q, ignoreCase = true) ||
+                                    item.explanation.contains(q, ignoreCase = true)
                             }
+                        )
+                    }
+
+                    LaunchedEffect(speechSearchQuery) {
+                        if (speechSearchQuery.isNotBlank()) {
+                            speechMapListState.scrollToItem(0)
                         }
+                    }
 
-                        LazyColumn(
-                            state = speechMapListState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .weight(1f),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                        ) {
-                            itemsIndexed(speechLessons) { index, item ->
-                                val isCompleted = item.isCompleted
-                                val isFirstUncompleted = speechLessons.indexOfFirst { !it.isCompleted } == index
-                                val isActive = isFirstUncompleted || (speechLessons.all { it.isCompleted } && index == 0)
-                                val isLeft = index % 2 == 0
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        TactileMapHeaderBanner(
+                            badgeLabel = "GRAMMAR TRAIL",
+                            subtitle = "Master essential spoken grammar structures step-by-step.",
+                            completedCount = speechCompletedCount,
+                            totalCount = speechLessons.size,
+                            primaryColor = PolishIndigoText,
+                            lipColor = grammarLipColor,
+                            icon = Icons.AutoMirrored.Filled.MenuBook
+                        )
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
+                        MapSearchBar(
+                            query = speechSearchQuery,
+                            onQueryChange = { speechSearchQuery = it },
+                            placeholder = "Search ${speechLessons.size} patterns or #number...",
+                            accentColor = PolishIndigoText,
+                            testTagName = "grammar_speech_search_input"
+                        )
+
+                        if (filteredSpeechLessons.isEmpty() && speechSearchQuery.isNotBlank()) {
+                            MapEmptySearchState(
+                                query = speechSearchQuery,
+                                accentColor = PolishIndigoText,
+                                onClearSearch = { speechSearchQuery = "" }
+                            )
+                        } else {
+                            LazyColumn(
+                                state = speechMapListState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                            ) {
+                                itemsIndexed(filteredSpeechLessons) { index, item ->
+                                    val isCompleted = item.isCompleted
+                                    val isFirstUncompleted = filteredSpeechLessons.indexOfFirst { !it.isCompleted } == index
+                                    val isActive = isFirstUncompleted || (filteredSpeechLessons.all { it.isCompleted } && index == 0)
+                                    val displayNumber = speechLessons.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+
+                                    WindingMapStationRow(
+                                        index = index,
+                                        number = displayNumber,
+                                        title = item.title,
+                                        subtitle = "${item.level} • ${item.speechPrompt}",
+                                        score = if (isCompleted) 100 else null,
+                                        isCompleted = isCompleted,
+                                        isActive = isActive,
+                                        accentColor = PolishIndigoText,
+                                        accentLipColor = grammarLipColor,
+                                        onClick = {
                                             viewModel.activeGrammarLesson.value = item
                                             viewModel.lastScore.value = null
                                             viewModel.scoredWords.value = emptyList()
                                         }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (isLeft) {
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            MapLocationCard(
-                                                title = item.title,
-                                                subtitle = "${item.level} • ${item.speechPrompt}",
-                                                score = if (isCompleted) 100 else null,
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(14.dp))
-                                        MapPinCircle(
-                                            isCompleted = isCompleted,
-                                            isActive = isActive,
-                                            accentColor = PolishTeal,
-                                            number = index + 1
-                                        )
-                                        Spacer(modifier = Modifier.width(14.dp))
-                                        Box(modifier = Modifier.weight(1f))
-                                    } else {
-                                        Box(modifier = Modifier.weight(1f))
-                                        Spacer(modifier = Modifier.width(14.dp))
-                                        MapPinCircle(
-                                            isCompleted = isCompleted,
-                                            isActive = isActive,
-                                            accentColor = PolishTeal,
-                                            number = index + 1
-                                        )
-                                        Spacer(modifier = Modifier.width(14.dp))
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            MapLocationCard(
-                                                title = item.title,
-                                                subtitle = "${item.level} • ${item.speechPrompt}",
-                                                score = if (isCompleted) 100 else null,
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal
-                                            )
-                                        }
-                                    }
-                                }
+                                    )
 
-                                if (index < speechLessons.size - 1) {
-                                    MapConnector()
+                                    if (index < filteredSpeechLessons.size - 1) {
+                                        AnimatedWindingConnector(
+                                            fromLeft = index % 2 == 0,
+                                            isCompletedSegment = isCompleted,
+                                            accentColor = PolishIndigoText
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 } else {
                     // --- TAB 2: USEFUL LESSONS MAP ---
+                    val grammarLipColor = Color(0xFF3730A3)
                     if (selectedCategory == null) {
                         val categoryList = remember(groupedUsefulLessons) { groupedUsefulLessons.keys.toList() }
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                border = BorderStroke(1.dp, Slate100),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(PolishIndigoBg)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Map,
-                                            contentDescription = "Map Guidance",
-                                            tint = PolishIndigoText,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "GRAMMAR PATHS",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = PolishIndigoText,
-                                                letterSpacing = 0.8.sp
-                                            )
-                                        )
-                                        Text(
-                                            text = "Expand daily grammar fluency across structured spoken categories.",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                color = Slate500
-                                            )
-                                        )
-                                    }
+                        var categorySearchQuery by rememberSaveable { mutableStateOf("") }
+                        val filteredCategoryList = remember(categoryList, groupedUsefulLessons, categorySearchQuery) {
+                            filterMapItemsByQuery(
+                                items = categoryList,
+                                query = categorySearchQuery,
+                                numberOf = { idx, _ -> idx + 1 },
+                                matchesText = { categoryName, q ->
+                                    categoryName.contains(q, ignoreCase = true) ||
+                                        groupedUsefulLessons[categoryName].orEmpty().any { lessonItem ->
+                                            lessonItem.title.contains(q, ignoreCase = true) ||
+                                                lessonItem.speechPrompt.contains(q, ignoreCase = true)
+                                        }
                                 }
+                            )
+                        }
+
+                        LaunchedEffect(categorySearchQuery) {
+                            if (categorySearchQuery.isNotBlank()) {
+                                categoryMapListState.scrollToItem(0)
                             }
+                        }
 
-                            LazyColumn(
-                                state = categoryMapListState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .weight(1f),
-                                contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                            ) {
-                                itemsIndexed(categoryList) { index, categoryName ->
-                                    val categoryLessons = groupedUsefulLessons[categoryName] ?: emptyList()
-                                    val totalLessons = categoryLessons.size
-                                    val completedLessons = categoryLessons.count { it.isCompleted }
-                                    val isCompleted = totalLessons > 0 && completedLessons == totalLessons
-                                    val isActive = !isCompleted && completedLessons > 0
-                                    val statusText = when {
-                                        isCompleted -> "Completed"
-                                        completedLessons > 0 -> "In Progress ($completedLessons/$totalLessons)"
-                                        else -> "Ready"
-                                    }
-                                    val isLeft = index % 2 == 0
+                        val completedCategories = remember(categoryList, groupedUsefulLessons) {
+                            categoryList.count { cat ->
+                                val list = groupedUsefulLessons[cat].orEmpty()
+                                list.isNotEmpty() && list.all { it.isCompleted }
+                            }
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            TactileMapHeaderBanner(
+                                badgeLabel = "GRAMMAR PATHS",
+                                subtitle = "Expand daily grammar fluency across structured spoken categories.",
+                                completedCount = completedCategories,
+                                totalCount = categoryList.size,
+                                primaryColor = PolishIndigoText,
+                                lipColor = grammarLipColor,
+                                icon = Icons.AutoMirrored.Filled.MenuBook
+                            )
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
+                            MapSearchBar(
+                                query = categorySearchQuery,
+                                onQueryChange = { categorySearchQuery = it },
+                                placeholder = "Search ${categoryList.size} topics or #number...",
+                                accentColor = PolishIndigoText,
+                                testTagName = "grammar_categories_search_input"
+                            )
+
+                            if (filteredCategoryList.isEmpty() && categorySearchQuery.isNotBlank()) {
+                                MapEmptySearchState(
+                                    query = categorySearchQuery,
+                                    accentColor = PolishIndigoText,
+                                    onClearSearch = { categorySearchQuery = "" }
+                                )
+                            } else {
+                                LazyColumn(
+                                    state = categoryMapListState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .weight(1f),
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                                ) {
+                                    itemsIndexed(filteredCategoryList) { index, categoryName ->
+                                        val categoryLessons = groupedUsefulLessons[categoryName] ?: emptyList()
+                                        val totalLessons = categoryLessons.size
+                                        val completedLessons = categoryLessons.count { it.isCompleted }
+                                        val isCompleted = totalLessons > 0 && completedLessons == totalLessons
+                                        val isFirstUnfinished = filteredCategoryList.indexOfFirst { cat ->
+                                            val list = groupedUsefulLessons[cat].orEmpty()
+                                            list.isNotEmpty() && !list.all { it.isCompleted }
+                                        } == index
+                                        val isActive = (!isCompleted && completedLessons > 0) || isFirstUnfinished
+                                        val statusText = when {
+                                            isCompleted -> "Completed"
+                                            completedLessons > 0 -> "In Progress ($completedLessons/$totalLessons)"
+                                            else -> "Ready"
+                                        }
+                                        val displayNumber = categoryList.indexOf(categoryName).takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+
+                                        WindingMapStationRow(
+                                            index = index,
+                                            number = displayNumber,
+                                            title = categoryName,
+                                            subtitle = "$completedLessons / $totalLessons Completed",
+                                            score = if (totalLessons > 0 && completedLessons > 0) (completedLessons * 100 / totalLessons) else null,
+                                            isCompleted = isCompleted,
+                                            isActive = isActive,
+                                            accentColor = PolishIndigoText,
+                                            accentLipColor = grammarLipColor,
+                                            customStatusText = statusText,
+                                            onClick = {
                                                 viewModel.grammarSelectedCategory.value = categoryName
                                             }
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (isLeft) {
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                MapLocationCard(
-                                                    title = categoryName,
-                                                    subtitle = "$completedLessons / $totalLessons Completed",
-                                                    score = if (totalLessons > 0) (completedLessons * 100 / totalLessons) else null,
-                                                    isCompleted = isCompleted,
-                                                    isActive = isActive,
-                                                    accentColor = PolishTeal,
-                                                    customStatusText = statusText
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            MapPinCircle(
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal,
-                                                number = index + 1
-                                            )
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            Box(modifier = Modifier.weight(1f))
-                                        } else {
-                                            Box(modifier = Modifier.weight(1f))
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            MapPinCircle(
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal,
-                                                number = index + 1
-                                            )
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                MapLocationCard(
-                                                    title = categoryName,
-                                                    subtitle = "$completedLessons / $totalLessons Completed",
-                                                    score = if (totalLessons > 0) (completedLessons * 100 / totalLessons) else null,
-                                                    isCompleted = isCompleted,
-                                                    isActive = isActive,
-                                                    accentColor = PolishTeal,
-                                                    customStatusText = statusText
-                                                )
-                                            }
-                                        }
-                                    }
+                                        )
 
-                                    if (index < categoryList.size - 1) {
-                                        MapConnector()
+                                        if (index < filteredCategoryList.size - 1) {
+                                            AnimatedWindingConnector(
+                                                fromLeft = index % 2 == 0,
+                                                isCompletedSegment = isCompleted,
+                                                accentColor = PolishIndigoText
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -501,6 +456,28 @@ fun GrammarScreen(
                     } else {
                         val categoryName = selectedCategory!!
                         val categoryLessons = groupedUsefulLessons[categoryName] ?: emptyList()
+                        val catDone = categoryLessons.count { it.isCompleted }
+                        var lessonSearchQuery by rememberSaveable(categoryName) { mutableStateOf("") }
+                        val filteredCategoryLessons = remember(categoryLessons, lessonSearchQuery) {
+                            filterMapItemsByQuery(
+                                items = categoryLessons,
+                                query = lessonSearchQuery,
+                                numberOf = { idx, _ -> idx + 1 },
+                                matchesText = { item, q ->
+                                    item.title.contains(q, ignoreCase = true) ||
+                                        item.speechPrompt.contains(q, ignoreCase = true) ||
+                                        item.level.contains(q, ignoreCase = true) ||
+                                        item.explanation.contains(q, ignoreCase = true)
+                                }
+                            )
+                        }
+
+                        LaunchedEffect(lessonSearchQuery) {
+                            if (lessonSearchQuery.isNotBlank()) {
+                                categoryLessonsMapListState.scrollToItem(0)
+                            }
+                        }
+
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
@@ -519,12 +496,12 @@ fun GrammarScreen(
                                     },
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .background(PolishTealBg, CircleShape)
+                                        .background(PolishIndigoBg, CircleShape)
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Back to Categories",
-                                        tint = PolishTeal,
+                                        tint = PolishIndigoText,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -537,103 +514,68 @@ fun GrammarScreen(
                                 )
                             }
 
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                border = BorderStroke(1.dp, Slate100),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            TactileMapHeaderBanner(
+                                badgeLabel = categoryName.uppercase(),
+                                subtitle = "Complete each spoken lesson step-by-step to master these patterns.",
+                                completedCount = catDone,
+                                totalCount = categoryLessons.size,
+                                primaryColor = PolishIndigoText,
+                                lipColor = grammarLipColor,
+                                icon = Icons.Default.PlayCircle
+                            )
+
+                            MapSearchBar(
+                                query = lessonSearchQuery,
+                                onQueryChange = { lessonSearchQuery = it },
+                                placeholder = "Search ${categoryLessons.size} lessons or #number...",
+                                accentColor = PolishIndigoText,
+                                testTagName = "grammar_category_lessons_search_input"
+                            )
+
+                            if (filteredCategoryLessons.isEmpty() && lessonSearchQuery.isNotBlank()) {
+                                MapEmptySearchState(
+                                    query = lessonSearchQuery,
+                                    accentColor = PolishIndigoText,
+                                    onClearSearch = { lessonSearchQuery = "" }
+                                )
+                            } else {
+                                LazyColumn(
+                                    state = categoryLessonsMapListState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .weight(1f),
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayCircle,
-                                        contentDescription = "Lesson Guidance",
-                                        tint = PolishTeal,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "Complete each spoken lesson step-by-step to master the patterns!",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = Slate500
-                                        )
-                                    )
-                                }
-                            }
+                                    itemsIndexed(filteredCategoryLessons) { index, item ->
+                                        val isCompleted = item.isCompleted
+                                        val isFirstUncompleted = filteredCategoryLessons.indexOfFirst { !it.isCompleted } == index
+                                        val isActive = isFirstUncompleted || (filteredCategoryLessons.all { it.isCompleted } && index == 0)
+                                        val displayNumber = categoryLessons.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
 
-                            LazyColumn(
-                                state = categoryLessonsMapListState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .weight(1f),
-                                contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                            ) {
-                                itemsIndexed(categoryLessons) { index, item ->
-                                    val isCompleted = item.isCompleted
-                                    val isFirstUncompleted = categoryLessons.indexOfFirst { !it.isCompleted } == index
-                                    val isActive = isFirstUncompleted || (categoryLessons.all { it.isCompleted } && index == 0)
-                                    val isLeft = index % 2 == 0
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
+                                        WindingMapStationRow(
+                                            index = index,
+                                            number = displayNumber,
+                                            title = item.title,
+                                            subtitle = "${item.level} • ${item.speechPrompt}",
+                                            score = if (isCompleted) 100 else null,
+                                            isCompleted = isCompleted,
+                                            isActive = isActive,
+                                            accentColor = PolishIndigoText,
+                                            accentLipColor = grammarLipColor,
+                                            onClick = {
                                                 viewModel.activeGrammarLesson.value = item
                                                 viewModel.lastScore.value = null
                                                 viewModel.scoredWords.value = emptyList()
                                             }
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (isLeft) {
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                MapLocationCard(
-                                                    title = item.title,
-                                                    subtitle = "${item.level} • ${item.speechPrompt}",
-                                                    score = if (isCompleted) 100 else null,
-                                                    isCompleted = isCompleted,
-                                                    isActive = isActive,
-                                                    accentColor = PolishTeal
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            MapPinCircle(
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal,
-                                                number = index + 1
-                                            )
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            Box(modifier = Modifier.weight(1f))
-                                        } else {
-                                            Box(modifier = Modifier.weight(1f))
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            MapPinCircle(
-                                                isCompleted = isCompleted,
-                                                isActive = isActive,
-                                                accentColor = PolishTeal,
-                                                number = index + 1
-                                            )
-                                            Spacer(modifier = Modifier.width(14.dp))
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                MapLocationCard(
-                                                    title = item.title,
-                                                    subtitle = "${item.level} • ${item.speechPrompt}",
-                                                    score = if (isCompleted) 100 else null,
-                                                    isCompleted = isCompleted,
-                                                    isActive = isActive,
-                                                    accentColor = PolishTeal
-                                                )
-                                            }
-                                        }
-                                    }
+                                        )
 
-                                    if (index < categoryLessons.size - 1) {
-                                        MapConnector()
+                                        if (index < filteredCategoryLessons.size - 1) {
+                                            AnimatedWindingConnector(
+                                                fromLeft = index % 2 == 0,
+                                                isCompletedSegment = isCompleted,
+                                                accentColor = PolishIndigoText
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -167,7 +167,7 @@ class EnglishViewModel(
     val userConversationRole = MutableStateFlow(prefs.getString(KEY_USER_CONVERSATION_ROLE, "B") ?: "B") // User is B, TTS is A
 
     // For tracking general events
-    val showRewardOverlay = MutableStateFlow<Int?>(null) // Contains XP amount if showing
+    val showRewardOverlay = MutableStateFlow<Int?>(null) // Contains star reward amount if showing
 
     // Review Session States
     val isReviewSession = MutableStateFlow(prefs.getBoolean(KEY_IS_REVIEW_SESSION, false))

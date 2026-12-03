@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,11 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.EnglishViewModel
 import com.example.ui.SpokenTextNormalizer
+import com.example.ui.components.AnimatedWindingConnector
 import com.example.ui.components.MascotCoach
 import com.example.ui.components.MascotState
 import com.example.ui.components.PhoneticMouthGuideDialog
 import com.example.ui.components.PronunciationFeedbackChips
 import com.example.ui.components.SonicVoiceOrb
+import com.example.ui.components.MapEmptySearchState
+import com.example.ui.components.MapSearchBar
+import com.example.ui.components.TactileMapHeaderBanner
+import com.example.ui.components.WindingMapStationRow
+import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.components.resolvePhoneticGuideSound
 import com.example.ui.theme.*
 
@@ -140,124 +147,89 @@ fun TongueTwistersScreen(
                     .background(PolishBg)
                     .padding(innerPadding)
             ) {
-                // Header guidance
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Slate100),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(PolishTealBg)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Map,
-                                contentDescription = "Map Guidance",
-                                tint = PolishTeal,
-                                modifier = Modifier.size(24.dp)
-                            )
+                val twisterLipColor = Color(0xFF5B21B6)
+                var searchQuery by rememberSaveable { mutableStateOf("") }
+                val filteredTwisters = remember(twisters, searchQuery) {
+                    filterMapItemsByQuery(
+                        items = twisters,
+                        query = searchQuery,
+                        numberOf = { idx, _ -> idx + 1 },
+                        matchesText = { twister, q ->
+                            twister.text.contains(q, ignoreCase = true) ||
+                                twister.soundFocus.contains(q, ignoreCase = true)
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "ARTICULATION CHALLENGE PEAK",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = PolishTeal,
-                                    letterSpacing = 0.8.sp
-                                )
-                            )
-                            Text(
-                                text = "Sharpen speed and clarity on tricky sound combinations across the peak trail.",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Slate500
-                                )
-                            )
-                        }
+                    )
+                }
+
+                LaunchedEffect(searchQuery) {
+                    if (searchQuery.isNotBlank()) {
+                        mapListState.scrollToItem(0)
                     }
                 }
 
-                // Map Path
-                LazyColumn(
-                    state = mapListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
-                ) {
-                    itemsIndexed(twisters) { index, twister ->
-                        val isCompleted = twister.isCompleted || twister.maxAccuracy >= 75
-                        val isFirstUncompleted = twisters.indexOfFirst { !it.isCompleted && it.maxAccuracy < 75 } == index
-                        val isActive = isFirstUncompleted || (twisters.all { it.isCompleted || it.maxAccuracy >= 75 } && index == 0)
-                        val isLeft = index % 2 == 0
+                TactileMapHeaderBanner(
+                    badgeLabel = "ARTICULATION CHALLENGE PEAK",
+                    subtitle = "Sharpen speed and clarity on tricky sound combinations across the peak trail.",
+                    completedCount = twistersCompletedCount,
+                    totalCount = twisters.size,
+                    primaryColor = Violet600,
+                    lipColor = twisterLipColor,
+                    icon = Icons.Default.GraphicEq
+                )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                MapSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search ${twisters.size} twisters or #number...",
+                    accentColor = Violet600,
+                    testTagName = "tongue_twisters_search_input"
+                )
+
+                if (filteredTwisters.isEmpty() && searchQuery.isNotBlank()) {
+                    MapEmptySearchState(
+                        query = searchQuery,
+                        accentColor = Violet600,
+                        onClearSearch = { searchQuery = "" }
+                    )
+                } else {
+                    // Animated Winding Map Path
+                    LazyColumn(
+                        state = mapListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        itemsIndexed(filteredTwisters) { index, twister ->
+                            val isCompleted = twister.isCompleted || twister.maxAccuracy >= 75
+                            val isFirstUncompleted = filteredTwisters.indexOfFirst { !it.isCompleted && it.maxAccuracy < 75 } == index
+                            val isActive = isFirstUncompleted || (filteredTwisters.all { it.isCompleted || it.maxAccuracy >= 75 } && index == 0)
+                            val displayNumber = twisters.indexOfFirst { it.id == twister.id }.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+
+                            WindingMapStationRow(
+                                index = index,
+                                number = displayNumber,
+                                title = "Focus: ${twister.soundFocus.uppercase()}",
+                                subtitle = twister.text,
+                                score = if (twister.maxAccuracy > 0) twister.maxAccuracy else null,
+                                isCompleted = isCompleted,
+                                isActive = isActive,
+                                accentColor = Violet600,
+                                accentLipColor = twisterLipColor,
+                                onClick = {
                                     viewModel.activeTongueTwister.value = twister
                                     viewModel.lastScore.value = null
                                     viewModel.scoredWords.value = emptyList()
                                 }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isLeft) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = "Focus: ${twister.soundFocus.uppercase()}",
-                                        subtitle = twister.text,
-                                        score = if (twister.maxAccuracy > 0) twister.maxAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f))
-                            } else {
-                                Box(modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.width(14.dp))
-                                MapPinCircle(
-                                    isCompleted = isCompleted,
-                                    isActive = isActive,
-                                    accentColor = PolishTeal,
-                                    number = index + 1
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    MapLocationCard(
-                                        title = "Focus: ${twister.soundFocus.uppercase()}",
-                                        subtitle = twister.text,
-                                        score = if (twister.maxAccuracy > 0) twister.maxAccuracy else null,
-                                        isCompleted = isCompleted,
-                                        isActive = isActive,
-                                        accentColor = PolishTeal
-                                    )
-                                }
-                            }
-                        }
+                            )
 
-                        if (index < twisters.size - 1) {
-                            MapConnector()
+                            if (index < filteredTwisters.size - 1) {
+                                AnimatedWindingConnector(
+                                    fromLeft = index % 2 == 0,
+                                    isCompletedSegment = isCompleted,
+                                    accentColor = Violet600
+                                )
+                            }
                         }
                     }
                 }
