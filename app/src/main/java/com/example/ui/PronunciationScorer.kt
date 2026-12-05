@@ -209,7 +209,8 @@ object PronunciationScorer {
 
     private data class SentenceScoringOverride(
         val wordEquivalents: Map<String, Set<String>> = emptyMap(),
-        val tokenExpansions: Map<String, List<String>> = emptyMap()
+        val tokenExpansions: Map<String, List<String>> = emptyMap(),
+        val spokenPhraseReplacements: Map<List<String>, List<String>> = emptyMap()
     )
 
     // Strictly scoped to the 12 specific Daily Speaking Gym sentences so no other sentences are affected.
@@ -248,7 +249,7 @@ object PronunciationScorer {
             tokenExpansions = mapOf("wellbeing" to listOf("well", "being"))
         ),
         "would you prefer a window seat or an aisle seat" to SentenceScoringOverride(
-            wordEquivalents = mapOf("aisle" to setOf("il", "isle"))
+            wordEquivalents = mapOf("aisle" to setOf("il", "isle", "ille", "ill"))
         ),
         "in the event of an emergency please gather at the designated muster station" to SentenceScoringOverride(
             wordEquivalents = mapOf("muster" to setOf("master"))
@@ -281,13 +282,31 @@ object PronunciationScorer {
             wordEquivalents = mapOf("thousand" to setOf("zero"))
         ),
         "passengers must validate their transit cards immediately upon boarding" to SentenceScoringOverride(
-            wordEquivalents = mapOf("cards" to setOf("courts"))
+            wordEquivalents = mapOf("cards" to setOf("courts", "gods", "guards"))
         ),
         "the high speed rail service offers a seamless connection between major cities" to SentenceScoringOverride(
             tokenExpansions = mapOf("highspeed" to listOf("high", "speed"))
         ),
         "duty free shops are located just beyond the security checkpoints" to SentenceScoringOverride(
             tokenExpansions = mapOf("dutyfree" to listOf("duty", "free"))
+        ),
+        "wouldja mind opening the window for some fresh air" to SentenceScoringOverride(
+            tokenExpansions = mapOf(
+                "woodja" to listOf("would", "you"),
+                "goodjob" to listOf("would", "you")
+            ),
+            spokenPhraseReplacements = mapOf(
+                listOf("good", "job") to listOf("would", "you"),
+                listOf("wood", "ja") to listOf("would", "you"),
+                listOf("wood", "ya") to listOf("would", "you"),
+                listOf("would", "ja") to listOf("would", "you")
+            )
+        ),
+        "i'm packin my bags because i'm travelin tomorrow" to SentenceScoringOverride(
+            spokenPhraseReplacements = mapOf(
+                listOf("back", "in") to listOf("packin"),
+                listOf("pack", "in") to listOf("packin")
+            )
         )
     )
 
@@ -561,6 +580,7 @@ object PronunciationScorer {
         val sentenceOverride = SENTENCE_SCORING_OVERRIDES[sentenceKey]
         val sentenceTokenExpansions = sentenceOverride?.tokenExpansions.orEmpty()
         val sentenceWordEquivalents = sentenceOverride?.wordEquivalents.orEmpty()
+        val sentenceSpokenPhraseReplacements = sentenceOverride?.spokenPhraseReplacements.orEmpty()
 
         val targetContractions = cleanTargets.filter { CONTRACTIONS.containsKey(it) }.toSet()
         val targetInformalReductions = cleanTargets.filter { INFORMAL_SPOKEN_REDUCTIONS.containsKey(it) }.toSet()
@@ -607,6 +627,7 @@ object PronunciationScorer {
             targetContractions = targetContractions,
             targetInformalReductions = targetInformalReductions,
             sentenceTokenExpansions = sentenceTokenExpansions,
+            sentenceSpokenPhraseReplacements = sentenceSpokenPhraseReplacements,
             itemType = itemType
         )
 
@@ -619,6 +640,7 @@ object PronunciationScorer {
                 targetContractions = targetContractions,
                 targetInformalReductions = targetInformalReductions,
                 sentenceTokenExpansions = sentenceTokenExpansions,
+                sentenceSpokenPhraseReplacements = sentenceSpokenPhraseReplacements,
                 itemType = itemType
             )
         } else {
@@ -723,6 +745,54 @@ object PronunciationScorer {
         )
     }
 
+    private fun applySpokenPhraseReplacements(
+        spoken: List<SpokenWordTiming>,
+        replacements: Map<List<String>, List<String>>
+    ): List<SpokenWordTiming> {
+        if (spoken.isEmpty() || replacements.isEmpty()) return spoken
+        val sortedRules = replacements.entries.sortedByDescending { it.key.size }
+        val result = mutableListOf<SpokenWordTiming>()
+        var i = 0
+        while (i < spoken.size) {
+            var matched = false
+            for ((pattern, targetTokens) in sortedRules) {
+                if (pattern.isEmpty() || i + pattern.size > spoken.size) continue
+                var allMatch = true
+                for (k in pattern.indices) {
+                    if (spoken[i + k].word != pattern[k]) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (allMatch) {
+                    val startSec = spoken[i].startSec
+                    val endSec = spoken[i + pattern.size - 1].endSec
+                    val bestConf = spoken.subList(i, i + pattern.size).maxOf { it.conf }
+                    val dur = (endSec - startSec).coerceAtLeast(0f)
+                    val step = if (targetTokens.isNotEmpty()) dur / targetTokens.size else 0f
+                    targetTokens.forEachIndexed { idx, replacementWord ->
+                        result.add(
+                            SpokenWordTiming(
+                                word = replacementWord,
+                                startSec = startSec + step * idx,
+                                endSec = if (idx == targetTokens.lastIndex) endSec else startSec + step * (idx + 1),
+                                conf = bestConf
+                            )
+                        )
+                    }
+                    i += pattern.size
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) {
+                result.add(spoken[i])
+                i++
+            }
+        }
+        return result
+    }
+
     private fun alignAgainstExpandedTargets(
         targetDisplayWords: List<String>,
         cleanTargets: List<String>,
@@ -731,9 +801,10 @@ object PronunciationScorer {
         targetContractions: Set<String>,
         targetInformalReductions: Set<String>,
         sentenceTokenExpansions: Map<String, List<String>>,
+        sentenceSpokenPhraseReplacements: Map<List<String>, List<String>>,
         itemType: String
     ): SingleAlignmentOutcome {
-        val expandedSpoken = mutableListOf<SpokenWordTiming>()
+        val rawExpandedSpoken = mutableListOf<SpokenWordTiming>()
         spokenWords.forEach { sw ->
             val spokenNormalized = SpokenTextNormalizer.normalizeToSpokenWords(sw.word)
             val parts = spokenNormalized
@@ -742,9 +813,10 @@ object PronunciationScorer {
                 .filter { it.isNotBlank() }
                 .flatMap { expandNormalizedWord(it, targetContractions, targetInformalReductions, sentenceTokenExpansions) }
             parts.forEach { tok ->
-                expandedSpoken.add(sw.copy(word = tok))
+                rawExpandedSpoken.add(sw.copy(word = tok))
             }
         }
+        val expandedSpoken = applySpokenPhraseReplacements(rawExpandedSpoken, sentenceSpokenPhraseReplacements)
 
         if (expandedSpoken.isEmpty()) {
             val missedList = targetDisplayWords.map { display ->
