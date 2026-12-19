@@ -33,14 +33,21 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.data.AppDatabase
 import com.example.data.EnglishRepository
 import com.example.ui.*
+import com.example.ui.ads.AdMobManager
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.NetworkConnectivityMonitor
+import com.example.ui.ads.OfflineGateScreen
 import com.example.ui.components.DependencyDownloadBanner
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: EnglishViewModel
+    private lateinit var adMobManager: AdMobManager
+    private lateinit var networkMonitor: NetworkConnectivityMonitor
 
     // Request Mic permission launcher
     private val requestPermissionLauncher = registerForActivityResult(
@@ -58,6 +65,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        adMobManager = AdMobManager(applicationContext)
+        networkMonitor = NetworkConnectivityMonitor(applicationContext)
+
         // Initialize SQLite Room DB
         val database = AppDatabase.getDatabase(applicationContext)
         val repository = EnglishRepository(database.englishDao())
@@ -65,28 +75,87 @@ class MainActivity : ComponentActivity() {
         // Instantiate ViewModel
         val factory = EnglishViewModelFactory(application, repository)
         viewModel = ViewModelProvider(this, factory)[EnglishViewModel::class.java]
+        viewModel.onLessonCompletedListener = { _, isMajorMilestone ->
+            adMobManager.recordLessonCompleted(isMajorMilestone)
+        }
 
         // Check/request MIC permission proactively for smooth speaking practice flow
         checkMicrophonePermission()
 
         setContent {
             val needsMicPermission by viewModel.needsMicPermissionRequest.collectAsState()
+            val showOfflineOverlay by networkMonitor.showOfflineOverlay.collectAsState()
+            var hasEverBeenOnline by remember { mutableStateOf(!showOfflineOverlay) }
+            var isCheckingNetwork by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+
+            LaunchedEffect(showOfflineOverlay) {
+                if (showOfflineOverlay) {
+                    viewModel.pauseAllAudioForAd()
+                } else {
+                    hasEverBeenOnline = true
+                    adMobManager.requestConsentAndInitialize(this@MainActivity)
+                }
+            }
+
             LaunchedEffect(needsMicPermission) {
                 if (needsMicPermission) {
                     viewModel.needsMicPermissionRequest.value = false
                     requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
+
             MyApplicationTheme {
-                MainShell(viewModel = viewModel)
+                CompositionLocalProvider(LocalAdMobManager provides adMobManager) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Keep MainShell mounted after first online load so reconnecting resumes where the user left off
+                        if (hasEverBeenOnline) {
+                            MainShell(viewModel = viewModel)
+                        }
+
+                        if (showOfflineOverlay) {
+                            OfflineGateScreen(
+                                isChecking = isCheckingNetwork,
+                                onRetry = {
+                                    if (!isCheckingNetwork) {
+                                        isCheckingNetwork = true
+                                        scope.launch {
+                                            delay(350)
+                                            networkMonitor.refresh()
+                                            isCheckingNetwork = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::networkMonitor.isInitialized) {
+            networkMonitor.start()
+        }
+    }
+
+    override fun onStop() {
+        if (::networkMonitor.isInitialized) {
+            networkMonitor.stop()
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing && !isChangingConfigurations) {
+            if (::adMobManager.isInitialized) {
+                adMobManager.release()
+            }
             if (::viewModel.isInitialized) {
+                viewModel.onLessonCompletedListener = null
                 viewModel.releaseResources()
             }
             MicrophoneCaptureService.stop(this)

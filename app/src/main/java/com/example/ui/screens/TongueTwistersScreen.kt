@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +47,10 @@ import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.WindingMapStationRow
 import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.components.resolvePhoneticGuideSound
+import com.example.ui.ads.AdaptiveMapBanner
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.MapBannerPlacement
+import com.example.ui.ads.findActivity
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +75,8 @@ fun TongueTwistersScreen(
     val unclearWordsSummary by viewModel.unclearWordsSummary.collectAsState()
     val extraWordsSummary by viewModel.extraWordsSummary.collectAsState()
     val isProcessingSpeech by viewModel.isProcessingSpeech.collectAsState()
+    val adManager = LocalAdMobManager.current
+    val activity = LocalContext.current.findActivity()
 
     var showMouthGuide by remember { mutableStateOf(false) }
 
@@ -99,6 +106,7 @@ fun TongueTwistersScreen(
 
     // Intercept back button when in soundroom practice to return to that twister on the map
     BackHandler(enabled = (activeTwister != null)) {
+        viewModel.cancelSpeechProcessing()
         if (currentIndex in twisters.indices) {
             scrollToTargetIndex = currentIndex
         }
@@ -138,6 +146,9 @@ fun TongueTwistersScreen(
                         containerColor = PolishBg
                     )
                 )
+            },
+            bottomBar = {
+                AdaptiveMapBanner(placement = MapBannerPlacement.TONGUE_TWISTER)
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -249,6 +260,7 @@ fun TongueTwistersScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = {
+                            viewModel.cancelSpeechProcessing()
                             if (currentIndex in twisters.indices) {
                                 scrollToTargetIndex = currentIndex
                             }
@@ -521,7 +533,7 @@ fun TongueTwistersScreen(
                                 // Play voice
                                 IconButton(
                                     onClick = { viewModel.playRecordedVoice() },
-                                    enabled = lastScore != null,
+                                    enabled = lastScore != null && !isProcessingSpeech,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .background(
@@ -535,7 +547,7 @@ fun TongueTwistersScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                        contentDescription = "UserVoice",
+                                        contentDescription = if (isPlayingBack) "Stop playback" else "Play your recording",
                                         tint = when {
                                             isPlayingBack -> Color.White
                                             lastScore != null -> PolishIndigoText
@@ -573,32 +585,45 @@ fun TongueTwistersScreen(
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
-                                // Retry
+                                // Retry (or Stop Analyzing while processing)
                                 IconButton(
                                     onClick = {
-                                        viewModel.lastScore.value = null
-                                        viewModel.scoredWords.value = emptyList()
-                                        viewModel.recognizedText.value = ""
+                                        if (isProcessingSpeech) {
+                                            viewModel.cancelSpeechProcessing()
+                                        } else {
+                                            viewModel.lastScore.value = null
+                                            viewModel.scoredWords.value = emptyList()
+                                            viewModel.recognizedText.value = ""
+                                        }
                                     },
-                                    enabled = lastScore != null && !isProcessingSpeech,
+                                    enabled = isProcessingSpeech || lastScore != null,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .background(
-                                            if (lastScore != null) Slate100 else Slate50,
+                                            when {
+                                                isProcessingSpeech -> Color(0xFFFEE2E2)
+                                                lastScore != null -> Slate100
+                                                else -> Slate50
+                                            },
                                             CircleShape
                                         )
+                                        .testTag(if (isProcessingSpeech) "twister_dock_stop_analysis" else "twister_reset_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Retry",
-                                        tint = if (lastScore != null) PolishNavy else Slate400
+                                        imageVector = if (isProcessingSpeech) Icons.Default.Stop else Icons.Default.Refresh,
+                                        contentDescription = if (isProcessingSpeech) "Stop analyzing" else "Retry",
+                                        tint = when {
+                                            isProcessingSpeech -> Red500
+                                            lastScore != null -> PolishNavy
+                                            else -> Slate400
+                                        }
                                     )
                                 }
                             }
 
                             Text(
                                 text = when {
-                                    isProcessingSpeech -> "Analyzing your audio... Please wait"
+                                    isProcessingSpeech -> "Analyzing your audio... Tap Stop to cancel"
                                     isRecording -> "Recording... Speed read now!"
                                     lastScore != null -> "Tap the orb to try again"
                                     else -> "Tap the orb and read the tongue twister aloud"
@@ -623,10 +648,21 @@ fun TongueTwistersScreen(
                                     if (currentIndex < twisters.size - 1) {
                                         Button(
                                             onClick = {
-                                                viewModel.activeTongueTwister.value = twisters[currentIndex + 1]
-                                                viewModel.lastScore.value = null
-                                                viewModel.scoredWords.value = emptyList()
-                                                viewModel.recognizedText.value = ""
+                                                val goNext: () -> Unit = {
+                                                    viewModel.activeTongueTwister.value = twisters[currentIndex + 1]
+                                                    viewModel.lastScore.value = null
+                                                    viewModel.scoredWords.value = emptyList()
+                                                    viewModel.recognizedText.value = ""
+                                                }
+                                                if (adManager != null) {
+                                                    adManager.showInterstitialIfEligible(
+                                                        activity = activity,
+                                                        onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                        onContinue = goNext
+                                                    )
+                                                } else {
+                                                    goNext()
+                                                }
                                             },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = PolishTeal,
@@ -649,13 +685,24 @@ fun TongueTwistersScreen(
                                     }
                                     Button(
                                         onClick = {
-                                            if (currentIndex in twisters.indices) {
-                                                scrollToTargetIndex = currentIndex
+                                            val finishToMap: () -> Unit = {
+                                                if (currentIndex in twisters.indices) {
+                                                    scrollToTargetIndex = currentIndex
+                                                }
+                                                viewModel.activeTongueTwister.value = null
+                                                viewModel.lastScore.value = null
+                                                viewModel.scoredWords.value = emptyList()
+                                                viewModel.recognizedText.value = ""
                                             }
-                                            viewModel.activeTongueTwister.value = null
-                                            viewModel.lastScore.value = null
-                                            viewModel.scoredWords.value = emptyList()
-                                            viewModel.recognizedText.value = ""
+                                            if (adManager != null) {
+                                                adManager.showInterstitialIfEligible(
+                                                    activity = activity,
+                                                    onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                    onContinue = finishToMap
+                                                )
+                                            } else {
+                                                finishToMap()
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = Slate100,
@@ -700,7 +747,7 @@ fun TongueTwistersScreen(
                                             strokeWidth = 2.5.dp
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Analyzing speed drill...",
                                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -713,6 +760,30 @@ fun TongueTwistersScreen(
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = Slate500
                                                 )
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        FilledTonalButton(
+                                            onClick = { viewModel.cancelSpeechProcessing() },
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = Color(0xFFFEE2E2),
+                                                contentColor = Red500
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("twister_stop_analysis_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Stop,
+                                                contentDescription = "Stop analyzing",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Stop",
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }

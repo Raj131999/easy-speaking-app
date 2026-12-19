@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +46,10 @@ import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.Trophy3DBadge
 import com.example.ui.components.WindingMapStationRow
 import com.example.ui.components.filterMapItemsByQuery
+import com.example.ui.ads.AdaptiveMapBanner
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.MapBannerPlacement
+import com.example.ui.ads.findActivity
 import com.example.ui.theme.*
 
 private fun cleanConversationTitle(title: String): String {
@@ -78,6 +83,8 @@ fun ConversationScreen(
     val extraWordsSummary by viewModel.extraWordsSummary.collectAsState()
     val recognizedText by viewModel.recognizedText.collectAsState()
     val isProcessingSpeech by viewModel.isProcessingSpeech.collectAsState()
+    val adManager = LocalAdMobManager.current
+    val activity = LocalContext.current.findActivity()
 
     val listState = rememberLazyListState()
     val mapListState = rememberLazyListState()
@@ -131,6 +138,7 @@ fun ConversationScreen(
             showQuizFeedback = false
             selectedQuizAnswer = null
         } else {
+            viewModel.cancelSpeechProcessing()
             if (currentConvIndex >= 0) {
                 scrollToTargetIndex = currentConvIndex
             }
@@ -181,6 +189,9 @@ fun ConversationScreen(
                         containerColor = PolishBg
                     )
                 )
+            },
+            bottomBar = {
+                AdaptiveMapBanner(placement = MapBannerPlacement.CONVERSATION)
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -305,6 +316,7 @@ fun ConversationScreen(
                                 showQuizFeedback = false
                                 selectedQuizAnswer = null
                             } else {
+                                viewModel.cancelSpeechProcessing()
                                 if (currentConvIndex >= 0) {
                                     scrollToTargetIndex = currentConvIndex
                                 }
@@ -668,25 +680,38 @@ fun ConversationScreen(
 
                                             Spacer(modifier = Modifier.width(12.dp))
 
-                                            // Hear user voice
+                                            // Hear user voice (or Stop Analyzing while processing)
                                             IconButton(
-                                                onClick = { viewModel.playRecordedVoice() },
-                                                enabled = lastScore != null && !isProcessingSpeech,
+                                                onClick = {
+                                                    if (isProcessingSpeech) {
+                                                        viewModel.cancelSpeechProcessing()
+                                                    } else {
+                                                        viewModel.playRecordedVoice()
+                                                    }
+                                                },
+                                                enabled = isProcessingSpeech || lastScore != null,
                                                 modifier = Modifier
                                                     .size(48.dp)
                                                     .background(
                                                         when {
+                                                            isProcessingSpeech -> Color(0xFFFEE2E2)
                                                             isPlayingBack -> Red500
                                                             lastScore != null -> PolishIndigoBg
                                                             else -> Slate100
                                                         },
                                                         CircleShape
                                                     )
+                                                    .testTag(if (isProcessingSpeech) "conversation_dock_stop_analysis" else "conversation_playback_button")
                                             ) {
                                                 Icon(
-                                                    imageVector = if (isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                                    contentDescription = "Playback",
+                                                    imageVector = if (isProcessingSpeech || isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                    contentDescription = when {
+                                                        isProcessingSpeech -> "Stop analyzing"
+                                                        isPlayingBack -> "Stop playback"
+                                                        else -> "Play your recording"
+                                                    },
                                                     tint = when {
+                                                        isProcessingSpeech -> Red500
                                                         isPlayingBack -> Color.White
                                                         lastScore != null -> PolishIndigoText
                                                         else -> Slate400
@@ -697,7 +722,7 @@ fun ConversationScreen(
 
                                         Text(
                                             text = when {
-                                                isProcessingSpeech -> "Analyzing your line... Please wait"
+                                                isProcessingSpeech -> "Analyzing your line... Tap Stop to cancel"
                                                 isRecording -> "Listening... Tap the orb to finish"
                                                 lastScore != null -> "Tap the orb to try again"
                                                 else -> "Tap the orb to record your line"
@@ -737,7 +762,7 @@ fun ConversationScreen(
                                                         strokeWidth = 2.5.dp
                                                     )
                                                     Spacer(modifier = Modifier.width(12.dp))
-                                                    Column {
+                                                    Column(modifier = Modifier.weight(1f)) {
                                                         Text(
                                                             text = "Evaluating dialogue line...",
                                                             style = MaterialTheme.typography.bodySmall.copy(
@@ -750,6 +775,30 @@ fun ConversationScreen(
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 color = Slate500
                                                             )
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    FilledTonalButton(
+                                                        onClick = { viewModel.cancelSpeechProcessing() },
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = Color(0xFFFEE2E2),
+                                                            contentColor = Red500
+                                                        ),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("conversation_stop_analysis_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Stop,
+                                                            contentDescription = "Stop analyzing",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Stop",
+                                                            fontWeight = FontWeight.Bold
                                                         )
                                                     }
                                                 }
@@ -1395,16 +1444,28 @@ fun ConversationScreen(
                                 if (nextLevelToSuggest != null && !isAllDone) {
                                     Button(
                                         onClick = {
+                                            val startNextLevel: () -> Unit = {
+                                                showLevelCompleteDialog = false
+                                                viewModel.selectedConversationLevel.value = nextLevelToSuggest
+                                                viewModel.activeConversationIndex.value = 0
+                                                showQuiz = false
+                                                selectedQuizAnswer = null
+                                                showQuizFeedback = false
+                                                viewModel.lastScore.value = null
+                                                viewModel.scoredWords.value = emptyList()
+                                                viewModel.recognizedText.value = ""
+                                                viewModel.triggerTtsForCurrentDialogue()
+                                            }
                                             showLevelCompleteDialog = false
-                                            viewModel.selectedConversationLevel.value = nextLevelToSuggest
-                                            viewModel.activeConversationIndex.value = 0
-                                            showQuiz = false
-                                            selectedQuizAnswer = null
-                                            showQuizFeedback = false
-                                            viewModel.lastScore.value = null
-                                            viewModel.scoredWords.value = emptyList()
-                                            viewModel.recognizedText.value = ""
-                                            viewModel.triggerTtsForCurrentDialogue()
+                                            if (adManager != null) {
+                                                adManager.showInterstitialIfEligible(
+                                                    activity = activity,
+                                                    onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                    onContinue = startNextLevel
+                                                )
+                                            } else {
+                                                startNextLevel()
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = PolishTeal,
@@ -1431,11 +1492,23 @@ fun ConversationScreen(
                                 }
                                 OutlinedButton(
                                     onClick = {
+                                        val returnToMap: () -> Unit = {
+                                            showLevelCompleteDialog = false
+                                            viewModel.activeConversation.value = null
+                                            viewModel.lastScore.value = null
+                                            viewModel.scoredWords.value = emptyList()
+                                            viewModel.recognizedText.value = ""
+                                        }
                                         showLevelCompleteDialog = false
-                                        viewModel.activeConversation.value = null
-                                        viewModel.lastScore.value = null
-                                        viewModel.scoredWords.value = emptyList()
-                                        viewModel.recognizedText.value = ""
+                                        if (adManager != null) {
+                                            adManager.showInterstitialIfEligible(
+                                                activity = activity,
+                                                onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                onContinue = returnToMap
+                                            )
+                                        } else {
+                                            returnToMap()
+                                        }
                                     },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier

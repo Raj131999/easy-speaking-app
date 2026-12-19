@@ -50,11 +50,15 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-5943335596528693~7170100771"
+      buildConfigField("boolean", "USE_TEST_ADS", "false")
       signingConfigs.findByName("release")?.let {
         signingConfig = it
       }
     }
     debug {
+      manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-3940256099942544~3347511713"
+      buildConfigField("boolean", "USE_TEST_ADS", "true")
       signingConfigs.findByName("debugConfig")?.let {
         signingConfig = it
       }
@@ -133,6 +137,8 @@ dependencies {
     implementation("androidx.datastore:datastore-core-android:1.3.0")
   }
   // implementation(libs.play.services.location)
+  implementation(libs.play.services.ads)
+  implementation(libs.user.messaging.platform)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

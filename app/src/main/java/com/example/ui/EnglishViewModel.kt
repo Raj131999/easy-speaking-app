@@ -168,6 +168,7 @@ class EnglishViewModel(
 
     // For tracking general events
     val showRewardOverlay = MutableStateFlow<Int?>(null) // Contains star reward amount if showing
+    var onLessonCompletedListener: ((itemType: String, isMajorMilestone: Boolean) -> Unit)? = null
 
     // Review Session States
     val isReviewSession = MutableStateFlow(prefs.getBoolean(KEY_IS_REVIEW_SESSION, false))
@@ -629,6 +630,21 @@ class EnglishViewModel(
         currentTtsText.value = null
     }
 
+    /**
+     * Stops TTS, recorded voice playback, and active recording cleanly before displaying
+     * any full-screen ad so audio never overlaps with ads.
+     */
+    fun pauseAllAudioForAd() {
+        stopTts()
+        stopRecordedVoicePlayback()
+        if (isRecording.value) {
+            runCatching { voiceRecorder.stopRecording() }
+            runCatching { MicrophoneCaptureService.stop(getApplication()) }
+            isRecording.value = false
+            liveAudioLevel.value = 0f
+        }
+    }
+
     fun navigateTo(screen: Screen) {
         if (screen != Screen.DailySentences) {
             pendingReviewRestore = false
@@ -698,6 +714,7 @@ class EnglishViewModel(
 
         // 2. Check if an active practice item is open
         if (activeGrammarLesson.value != null) {
+            cancelSpeechProcessing()
             pendingGrammarRestore = false
             activeGrammarLesson.value = null
             return true
@@ -707,22 +724,25 @@ class EnglishViewModel(
             return true
         }
         if (activeConversation.value != null) {
+            cancelSpeechProcessing()
             pendingConversationRestore = false
             activeConversation.value = null
             return true
         }
         if (activeDailySentence.value != null) {
+            cancelSpeechProcessing()
             pendingDailySentenceRestore = false
             activeDailySentence.value = null
             return true
         }
         if (activeParagraph.value != null) {
-            cancelParagraphProcessing()
+            cancelSpeechProcessing()
             pendingParagraphRestore = false
             activeParagraph.value = null
             return true
         }
         if (activeTongueTwister.value != null) {
+            cancelSpeechProcessing()
             pendingTongueTwisterRestore = false
             activeTongueTwister.value = null
             return true
@@ -842,7 +862,7 @@ class EnglishViewModel(
         }
     }
 
-    fun cancelParagraphProcessing() {
+    fun cancelSpeechProcessing() {
         val activeRecSession = liveSession
         liveSession = null
         val activeProcSession = processingSession
@@ -867,6 +887,8 @@ class EnglishViewModel(
             }
         }
     }
+
+    fun cancelParagraphProcessing() = cancelSpeechProcessing()
 
     fun stopRecording(targetText: String, itemType: String, itemId: Int) {
         val s = liveSession ?: return
@@ -988,6 +1010,10 @@ class EnglishViewModel(
                         showRewardOverlay.value = if (xpClaimed) xpAwarded else null
                     } else {
                         showRewardOverlay.value = null
+                    }
+
+                    if (isPassed && itemType != "conversation") {
+                        onLessonCompletedListener?.invoke(itemType, itemType == "paragraph")
                     }
 
                     if (finalScore > 0) {
@@ -1158,6 +1184,7 @@ class EnglishViewModel(
             if (xpClaimed) {
                 showRewardOverlay.value = xpAmount
             }
+            onLessonCompletedListener?.invoke("conversation", true)
             onCompleted(allCompleted, xpAmount)
         }
     }

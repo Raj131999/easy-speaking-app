@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,10 @@ import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.WindingMapStationRow
 import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.components.parseSearchNumber
+import com.example.ui.ads.AdaptiveMapBanner
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.MapBannerPlacement
+import com.example.ui.ads.findActivity
 import com.example.ui.theme.*
 
 private fun cleanParagraphTitle(title: String): String {
@@ -78,6 +83,8 @@ fun ParagraphScreen(
     val recognizedText by viewModel.recognizedText.collectAsState()
     val isProcessingSpeech by viewModel.isProcessingSpeech.collectAsState()
     val paragraphProcessingStatus by viewModel.paragraphProcessingStatus.collectAsState()
+    val adManager = LocalAdMobManager.current
+    val activity = LocalContext.current.findActivity()
 
     val mapListState = rememberLazyListState()
     var scrollToTargetIndex by remember { mutableStateOf<Int?>(null) }
@@ -178,6 +185,9 @@ fun ParagraphScreen(
                         containerColor = PolishBg
                     )
                 )
+            },
+            bottomBar = {
+                AdaptiveMapBanner(placement = MapBannerPlacement.PARAGRAPH)
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -315,14 +325,25 @@ fun ParagraphScreen(
                         },
                         navigationIcon = {
                             IconButton(onClick = {
-                                viewModel.cancelParagraphProcessing()
-                                if (currentParaIndex in paragraphsList.indices) {
-                                    scrollToTargetIndex = currentParaIndex
+                                val goBackToMap: () -> Unit = {
+                                    viewModel.cancelParagraphProcessing()
+                                    if (currentParaIndex in paragraphsList.indices) {
+                                        scrollToTargetIndex = currentParaIndex
+                                    }
+                                    viewModel.activeParagraph.value = null
+                                    viewModel.lastScore.value = null
+                                    viewModel.scoredWords.value = emptyList()
+                                    viewModel.recognizedText.value = ""
                                 }
-                                viewModel.activeParagraph.value = null
-                                viewModel.lastScore.value = null
-                                viewModel.scoredWords.value = emptyList()
-                                viewModel.recognizedText.value = ""
+                                if (lastScore != null && adManager != null) {
+                                    adManager.showInterstitialIfEligible(
+                                        activity = activity,
+                                        onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                        onContinue = goBackToMap
+                                    )
+                                } else {
+                                    goBackToMap()
+                                }
                             }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -770,10 +791,21 @@ fun ParagraphScreen(
                                     if (hasNextPara && nextPara != null) {
                                         Button(
                                             onClick = {
-                                                viewModel.activeParagraph.value = nextPara
-                                                viewModel.lastScore.value = null
-                                                viewModel.scoredWords.value = emptyList()
-                                                viewModel.recognizedText.value = ""
+                                                val goNext: () -> Unit = {
+                                                    viewModel.activeParagraph.value = nextPara
+                                                    viewModel.lastScore.value = null
+                                                    viewModel.scoredWords.value = emptyList()
+                                                    viewModel.recognizedText.value = ""
+                                                }
+                                                if (adManager != null) {
+                                                    adManager.showInterstitialIfEligible(
+                                                        activity = activity,
+                                                        onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                        onContinue = goNext
+                                                    )
+                                                } else {
+                                                    goNext()
+                                                }
                                             },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = PolishTeal,
@@ -796,13 +828,24 @@ fun ParagraphScreen(
                                     }
                                     Button(
                                         onClick = {
-                                            if (currentParaIndex in paragraphsList.indices) {
-                                                scrollToTargetIndex = currentParaIndex
+                                            val finishToMap: () -> Unit = {
+                                                if (currentParaIndex in paragraphsList.indices) {
+                                                    scrollToTargetIndex = currentParaIndex
+                                                }
+                                                viewModel.activeParagraph.value = null
+                                                viewModel.lastScore.value = null
+                                                viewModel.scoredWords.value = emptyList()
+                                                viewModel.recognizedText.value = ""
                                             }
-                                            viewModel.activeParagraph.value = null
-                                            viewModel.lastScore.value = null
-                                            viewModel.scoredWords.value = emptyList()
-                                            viewModel.recognizedText.value = ""
+                                            if (adManager != null) {
+                                                adManager.showInterstitialIfEligible(
+                                                    activity = activity,
+                                                    onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                    onContinue = finishToMap
+                                                )
+                                            } else {
+                                                finishToMap()
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = Slate100,

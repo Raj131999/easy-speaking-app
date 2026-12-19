@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,6 +49,10 @@ import com.example.ui.components.MapSearchBar
 import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.WindingMapStationRow
 import com.example.ui.components.filterMapItemsByQuery
+import com.example.ui.ads.AdaptiveMapBanner
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.MapBannerPlacement
+import com.example.ui.ads.findActivity
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +76,8 @@ fun GrammarScreen(
     val extraWordsSummary by viewModel.extraWordsSummary.collectAsState()
     val recognizedText by viewModel.recognizedText.collectAsState()
     val isProcessingSpeech by viewModel.isProcessingSpeech.collectAsState()
+    val adManager = LocalAdMobManager.current
+    val activity = LocalContext.current.findActivity()
 
     val scrollState = rememberScrollState()
 
@@ -152,6 +159,7 @@ fun GrammarScreen(
     }
 
     BackHandler(enabled = (lesson != null)) {
+        viewModel.cancelSpeechProcessing()
         val activeItem = lesson
         if (activeItem != null) {
             if (activeItem.id <= 15) {
@@ -213,6 +221,9 @@ fun GrammarScreen(
                         containerColor = PolishBg
                     )
                 )
+            },
+            bottomBar = {
+                AdaptiveMapBanner(placement = MapBannerPlacement.GRAMMAR)
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -598,6 +609,7 @@ fun GrammarScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = {
+                            viewModel.cancelSpeechProcessing()
                             val activeItem = lesson
                             if (activeItem != null) {
                                 if (activeItem.id <= 15) {
@@ -759,12 +771,12 @@ fun GrammarScreen(
                                         onClick = { viewModel.speak(viewModel.extractSpokenExample(item.exampleText)) },
                                         modifier = Modifier
                                             .size(48.dp)
-                                            .background(PolishTealBg, CircleShape)
+                                            .background(if (isTtsSpeaking) Red500 else PolishTealBg, CircleShape)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Play All Examples",
-                                            tint = PolishTeal,
+                                            imageVector = if (isTtsSpeaking) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                            contentDescription = if (isTtsSpeaking) "Stop Examples" else "Play All Examples",
+                                            tint = if (isTtsSpeaking) Color.White else PolishTeal,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -1050,35 +1062,106 @@ fun GrammarScreen(
 
                                     Spacer(modifier = Modifier.height(6.dp))
 
-                                    SonicVoiceOrb(
-                                        isRecording = isRecording,
-                                        audioLevel = liveAudioLevel,
-                                        isProcessing = isProcessingSpeech,
-                                        onClick = {
-                                            if (isRecording) {
-                                                viewModel.stopRecording(item.speechPrompt, "grammar", item.id)
-                                            } else {
-                                                viewModel.startRecording(item.speechPrompt, "grammar")
-                                            }
-                                        },
-                                        size = 64.dp,
-                                        coreColor = when {
-                                            isProcessingSpeech -> Orange500
-                                            isRecording -> Red500
-                                            else -> PolishTeal
-                                        },
-                                        glowColor = when {
-                                            isProcessingSpeech -> Orange100
-                                            isRecording -> Red400
-                                            else -> Color(0xFF2DD4BF)
-                                        },
-                                        modifier = Modifier.testTag("record_mic_button")
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        // User speech recorded voice playback
+                                        IconButton(
+                                            onClick = { viewModel.playRecordedVoice() },
+                                            enabled = lastScore != null && !isProcessingSpeech,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .background(
+                                                    when {
+                                                        isPlayingBack -> Red500
+                                                        lastScore != null -> PolishIndigoBg
+                                                        else -> Slate100
+                                                    },
+                                                    CircleShape
+                                                )
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                contentDescription = if (isPlayingBack) "Stop playback" else "Play your recording",
+                                                tint = when {
+                                                    isPlayingBack -> Color.White
+                                                    lastScore != null -> PolishIndigoText
+                                                    else -> Slate400
+                                                }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(12.dp))
+
+                                        SonicVoiceOrb(
+                                            isRecording = isRecording,
+                                            audioLevel = liveAudioLevel,
+                                            isProcessing = isProcessingSpeech,
+                                            onClick = {
+                                                if (isRecording) {
+                                                    viewModel.stopRecording(item.speechPrompt, "grammar", item.id)
+                                                } else {
+                                                    viewModel.startRecording(item.speechPrompt, "grammar")
+                                                }
+                                            },
+                                            size = 64.dp,
+                                            coreColor = when {
+                                                isProcessingSpeech -> Orange500
+                                                isRecording -> Red500
+                                                else -> PolishTeal
+                                            },
+                                            glowColor = when {
+                                                isProcessingSpeech -> Orange100
+                                                isRecording -> Red400
+                                                else -> Color(0xFF2DD4BF)
+                                            },
+                                            modifier = Modifier.testTag("record_mic_button")
+                                        )
+
+                                        Spacer(modifier = Modifier.width(12.dp))
+
+                                        // Reset (or Stop Analyzing while processing)
+                                        IconButton(
+                                            onClick = {
+                                                if (isProcessingSpeech) {
+                                                    viewModel.cancelSpeechProcessing()
+                                                } else {
+                                                    viewModel.lastScore.value = null
+                                                    viewModel.scoredWords.value = emptyList()
+                                                    viewModel.recognizedText.value = ""
+                                                }
+                                            },
+                                            enabled = isProcessingSpeech || lastScore != null,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .background(
+                                                    when {
+                                                        isProcessingSpeech -> Color(0xFFFEE2E2)
+                                                        lastScore != null -> Slate100
+                                                        else -> Slate50
+                                                    },
+                                                    CircleShape
+                                                )
+                                                .testTag(if (isProcessingSpeech) "grammar_dock_stop_analysis" else "grammar_reset_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isProcessingSpeech) Icons.Default.Stop else Icons.Default.Refresh,
+                                                contentDescription = if (isProcessingSpeech) "Stop analyzing" else "Retry",
+                                                tint = when {
+                                                    isProcessingSpeech -> Red500
+                                                    lastScore != null -> PolishNavy
+                                                    else -> Slate400
+                                                }
+                                            )
+                                        }
+                                    }
 
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = when {
-                                            isProcessingSpeech -> "Analyzing your speech... Please wait"
+                                            isProcessingSpeech -> "Analyzing your speech... Tap Stop to cancel"
                                             isRecording -> "Recording... Tap the orb to stop"
                                             lastScore != null -> "Tap the orb to Record & Compare Again"
                                             else -> "Tap the orb to Record & Compare"
@@ -1118,7 +1201,7 @@ fun GrammarScreen(
                                                     strokeWidth = 2.5.dp
                                                 )
                                                 Spacer(modifier = Modifier.width(12.dp))
-                                                Column {
+                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = "Evaluating speech pattern...",
                                                         style = MaterialTheme.typography.bodySmall.copy(
@@ -1131,6 +1214,30 @@ fun GrammarScreen(
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             color = Slate500
                                                         )
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                FilledTonalButton(
+                                                    onClick = { viewModel.cancelSpeechProcessing() },
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = Color(0xFFFEE2E2),
+                                                        contentColor = Red500
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("grammar_stop_analysis_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Stop,
+                                                        contentDescription = "Stop analyzing",
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Stop",
+                                                        fontWeight = FontWeight.Bold
                                                     )
                                                 }
                                             }
@@ -1217,6 +1324,7 @@ fun GrammarScreen(
                                             ) {
                                                 OutlinedButton(
                                                     onClick = { viewModel.playRecordedVoice() },
+                                                    enabled = !isProcessingSpeech,
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp),
@@ -1228,7 +1336,7 @@ fun GrammarScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = if (isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                                        contentDescription = "Play"
+                                                        contentDescription = if (isPlayingBack) "Stop playback" else "Play your recording"
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
@@ -1240,10 +1348,21 @@ fun GrammarScreen(
                                                 if (hasNextLesson && nextLesson != null) {
                                                     Button(
                                                         onClick = {
-                                                            viewModel.activeGrammarLesson.value = nextLesson
-                                                            viewModel.lastScore.value = null
-                                                            viewModel.scoredWords.value = emptyList()
-                                                            viewModel.recognizedText.value = ""
+                                                            val goNext: () -> Unit = {
+                                                                viewModel.activeGrammarLesson.value = nextLesson
+                                                                viewModel.lastScore.value = null
+                                                                viewModel.scoredWords.value = emptyList()
+                                                                viewModel.recognizedText.value = ""
+                                                            }
+                                                            if (adManager != null) {
+                                                                adManager.showInterstitialIfEligible(
+                                                                    activity = activity,
+                                                                    onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                                    onContinue = goNext
+                                                                )
+                                                            } else {
+                                                                goNext()
+                                                            }
                                                         },
                                                         modifier = Modifier
                                                             .weight(1f)
@@ -1268,22 +1387,33 @@ fun GrammarScreen(
 
                                             Button(
                                                 onClick = {
-                                                    val activeItem = lesson
-                                                    if (activeItem != null) {
-                                                        if (activeItem.id <= 15) {
-                                                            viewModel.grammarSelectedTab.value = 0
-                                                        } else {
-                                                            viewModel.grammarSelectedTab.value = 1
-                                                            viewModel.grammarSelectedCategory.value = activeItem.category
+                                                    val goBackToMap: () -> Unit = {
+                                                        val activeItem = lesson
+                                                        if (activeItem != null) {
+                                                            if (activeItem.id <= 15) {
+                                                                viewModel.grammarSelectedTab.value = 0
+                                                            } else {
+                                                                viewModel.grammarSelectedTab.value = 1
+                                                                viewModel.grammarSelectedCategory.value = activeItem.category
+                                                            }
+                                                            if (hasNextLesson) {
+                                                                scrollToTargetIndex = currentLessonIndex + 1
+                                                            }
                                                         }
-                                                        if (hasNextLesson) {
-                                                            scrollToTargetIndex = currentLessonIndex + 1
-                                                        }
+                                                        viewModel.activeGrammarLesson.value = null
+                                                        viewModel.lastScore.value = null
+                                                        viewModel.scoredWords.value = emptyList()
+                                                        viewModel.recognizedText.value = ""
                                                     }
-                                                    viewModel.activeGrammarLesson.value = null
-                                                    viewModel.lastScore.value = null
-                                                    viewModel.scoredWords.value = emptyList()
-                                                    viewModel.recognizedText.value = ""
+                                                    if (adManager != null) {
+                                                        adManager.showInterstitialIfEligible(
+                                                            activity = activity,
+                                                            onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                            onContinue = goBackToMap
+                                                        )
+                                                    } else {
+                                                        goBackToMap()
+                                                    }
                                                 },
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = if (hasNextLesson) Slate100 else PolishTeal,

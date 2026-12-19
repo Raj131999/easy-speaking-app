@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +49,10 @@ import com.example.ui.components.TactileMapHeaderBanner
 import com.example.ui.components.WindingMapStationRow
 import com.example.ui.components.filterMapItemsByQuery
 import com.example.ui.components.resolvePhoneticGuideSound
+import com.example.ui.ads.AdaptiveMapBanner
+import com.example.ui.ads.LocalAdMobManager
+import com.example.ui.ads.MapBannerPlacement
+import com.example.ui.ads.findActivity
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +80,8 @@ fun DailySentencesScreen(
     val extraWordsSummary by viewModel.extraWordsSummary.collectAsState()
     val recognizedText by viewModel.recognizedText.collectAsState()
     val isProcessingSpeech by viewModel.isProcessingSpeech.collectAsState()
+    val adManager = LocalAdMobManager.current
+    val activity = LocalContext.current.findActivity()
 
     var showMouthGuide by remember { mutableStateOf(false) }
 
@@ -106,6 +113,7 @@ fun DailySentencesScreen(
 
     // Intercept back button when in workout view or review session
     BackHandler(enabled = (activeSentence != null || isReviewSession)) {
+        viewModel.cancelSpeechProcessing()
         if (isReviewSession) {
             viewModel.endReviewSession()
             viewModel.goBack()
@@ -145,6 +153,9 @@ fun DailySentencesScreen(
                         containerColor = PolishBg
                     )
                 )
+            },
+            bottomBar = {
+                AdaptiveMapBanner(placement = MapBannerPlacement.DAILY_SENTENCES)
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -284,6 +295,7 @@ fun DailySentencesScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = {
+                            viewModel.cancelSpeechProcessing()
                             if (isReviewSession) {
                                 viewModel.endReviewSession()
                                 viewModel.goBack()
@@ -509,7 +521,7 @@ fun DailySentencesScreen(
                                 // User speech recorded voice playback
                                 IconButton(
                                     onClick = { viewModel.playRecordedVoice() },
-                                    enabled = lastScore != null,
+                                    enabled = lastScore != null && !isProcessingSpeech,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .background(
@@ -523,7 +535,7 @@ fun DailySentencesScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isPlayingBack) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                        contentDescription = "Play your recording",
+                                        contentDescription = if (isPlayingBack) "Stop playback" else "Play your recording",
                                         tint = when {
                                             isPlayingBack -> Color.White
                                             lastScore != null -> PolishIndigoText
@@ -562,32 +574,45 @@ fun DailySentencesScreen(
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
-                                // Retry / Clear attempt button
+                                // Retry / Clear attempt button (or Stop Analyzing while processing)
                                 IconButton(
                                     onClick = {
-                                        viewModel.lastScore.value = null
-                                        viewModel.scoredWords.value = emptyList()
-                                        viewModel.recognizedText.value = ""
+                                        if (isProcessingSpeech) {
+                                            viewModel.cancelSpeechProcessing()
+                                        } else {
+                                            viewModel.lastScore.value = null
+                                            viewModel.scoredWords.value = emptyList()
+                                            viewModel.recognizedText.value = ""
+                                        }
                                     },
-                                    enabled = lastScore != null && !isProcessingSpeech,
+                                    enabled = isProcessingSpeech || lastScore != null,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .background(
-                                            if (lastScore != null) Slate100 else Slate50,
+                                            when {
+                                                isProcessingSpeech -> Color(0xFFFEE2E2)
+                                                lastScore != null -> Slate100
+                                                else -> Slate50
+                                            },
                                             CircleShape
                                         )
+                                        .testTag(if (isProcessingSpeech) "daily_dock_stop_analysis" else "daily_reset_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Retry",
-                                        tint = if (lastScore != null) PolishNavy else Slate400
+                                        imageVector = if (isProcessingSpeech) Icons.Default.Stop else Icons.Default.Refresh,
+                                        contentDescription = if (isProcessingSpeech) "Stop analyzing" else "Retry",
+                                        tint = when {
+                                            isProcessingSpeech -> Red500
+                                            lastScore != null -> PolishNavy
+                                            else -> Slate400
+                                        }
                                     )
                                 }
                             }
 
                             Text(
                                 text = when {
-                                    isProcessingSpeech -> "Analyzing your audio... Please wait"
+                                    isProcessingSpeech -> "Analyzing your audio... Tap Stop to cancel"
                                     isRecording -> "Recording... Tap the orb to finish"
                                     lastScore != null -> "Tap the orb to try again"
                                     else -> "Tap the orb to record yourself"
@@ -614,16 +639,27 @@ fun DailySentencesScreen(
                                     if (hasNext) {
                                         Button(
                                             onClick = {
-                                                if (isReviewSession) {
-                                                    val nextIdx = reviewIndex + 1
-                                                    viewModel.currentReviewIndex.value = nextIdx
-                                                    viewModel.activeDailySentence.value = reviewList[nextIdx]
-                                                } else {
-                                                    viewModel.activeDailySentence.value = sentences[effectiveIndex + 1]
+                                                val goNext: () -> Unit = {
+                                                    if (isReviewSession) {
+                                                        val nextIdx = reviewIndex + 1
+                                                        viewModel.currentReviewIndex.value = nextIdx
+                                                        viewModel.activeDailySentence.value = reviewList[nextIdx]
+                                                    } else {
+                                                        viewModel.activeDailySentence.value = sentences[effectiveIndex + 1]
+                                                    }
+                                                    viewModel.lastScore.value = null
+                                                    viewModel.scoredWords.value = emptyList()
+                                                    viewModel.recognizedText.value = ""
                                                 }
-                                                viewModel.lastScore.value = null
-                                                viewModel.scoredWords.value = emptyList()
-                                                viewModel.recognizedText.value = ""
+                                                if (adManager != null) {
+                                                    adManager.showInterstitialIfEligible(
+                                                        activity = activity,
+                                                        onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                        onContinue = goNext
+                                                    )
+                                                } else {
+                                                    goNext()
+                                                }
                                             },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = PolishTeal,
@@ -650,18 +686,29 @@ fun DailySentencesScreen(
                                     }
                                     Button(
                                         onClick = {
-                                            if (isReviewSession) {
-                                                viewModel.endReviewSession()
-                                                viewModel.navigateTo(Screen.Home)
-                                            } else {
-                                                if (effectiveIndex in sentences.indices) {
-                                                    scrollToTargetIndex = effectiveIndex
+                                            val finishToMap: () -> Unit = {
+                                                if (isReviewSession) {
+                                                    viewModel.endReviewSession()
+                                                    viewModel.navigateTo(Screen.Home)
+                                                } else {
+                                                    if (effectiveIndex in sentences.indices) {
+                                                        scrollToTargetIndex = effectiveIndex
+                                                    }
+                                                    viewModel.activeDailySentence.value = null
                                                 }
-                                                viewModel.activeDailySentence.value = null
+                                                viewModel.lastScore.value = null
+                                                viewModel.scoredWords.value = emptyList()
+                                                viewModel.recognizedText.value = ""
                                             }
-                                            viewModel.lastScore.value = null
-                                            viewModel.scoredWords.value = emptyList()
-                                            viewModel.recognizedText.value = ""
+                                            if (adManager != null) {
+                                                adManager.showInterstitialIfEligible(
+                                                    activity = activity,
+                                                    onBeforeShow = { viewModel.pauseAllAudioForAd() },
+                                                    onContinue = finishToMap
+                                                )
+                                            } else {
+                                                finishToMap()
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = Slate100,
@@ -707,7 +754,7 @@ fun DailySentencesScreen(
                                             strokeWidth = 2.5.dp
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Analyzing your speech...",
                                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -720,6 +767,30 @@ fun DailySentencesScreen(
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = Slate500
                                                 )
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        FilledTonalButton(
+                                            onClick = { viewModel.cancelSpeechProcessing() },
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = Color(0xFFFEE2E2),
+                                                contentColor = Red500
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("daily_stop_analysis_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Stop,
+                                                contentDescription = "Stop analyzing",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Stop",
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }
