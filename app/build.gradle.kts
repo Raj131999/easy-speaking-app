@@ -131,6 +131,7 @@ dependencies {
     exclude(group = "net.java.dev.jna", module = "jna")
   }
   constraints {
+    implementation("androidx.fragment:fragment:1.8.6")
     implementation("androidx.graphics:graphics-path:1.1.0")
     implementation("androidx.datastore:datastore:1.3.0")
     implementation("androidx.datastore:datastore-core:1.3.0")
